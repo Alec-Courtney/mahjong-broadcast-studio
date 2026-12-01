@@ -8,9 +8,10 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QTimer, Qt,QPoint
-from PySide6.QtGui import QColor,QCursor,QPainter,QPen
-from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QScrollArea,QWidget,QLabel,QHBoxLayout,QToolButton,QToolBar,QStyle
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, QTimer, Qt,QPoint
+from PySide6.QtGui import QColor,QCursor,QPainter,QPalette,QPen
+from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QScrollArea,QWidget,QLabel,QHBoxLayout,QToolButton,QToolBar
+from desk_theme import palette
 from typography import desk_length
 
 from i18n import tr
@@ -141,17 +142,46 @@ class PanelDropOverlay(QWidget):
         try:
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source);p.fillRect(self.rect(),Qt.GlobalColor.transparent)
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            colors=palette(self.workspace.model.settings)
             if self.edge:
                 rect=self.rect().adjusted(2,2,-2,-2)
                 if self.edge=='left':rect.setWidth(rect.width()//2)
                 elif self.edge=='right':rect.setLeft(rect.center().x())
                 elif self.edge=='above':rect.setHeight(rect.height()//2)
                 else:rect.setTop(rect.center().y())
-                p.fillRect(rect,QColor(42,139,213,100));p.setPen(QPen(QColor('#46b8ff'),3));p.drawRect(rect)
+                tint=QColor(colors['accent']);tint.setAlpha(70)
+                p.fillRect(rect,tint);p.setPen(QPen(QColor(colors['selection_edge']),3));p.drawRect(rect)
             for edge,rect in self.zones().items():
-                p.fillRect(rect,QColor('#2387c8') if edge==self.edge else QColor('#1c3449'))
-                p.setPen(QColor('white'));p.drawText(rect,int(Qt.AlignmentFlag.AlignCenter),{'left':'←','right':'→','above':'↑','below':'↓'}[edge])
+                active=edge==self.edge
+                p.fillRect(rect,QColor(colors['primary' if active else 'panel']))
+                p.setPen(QColor(colors['primary_text' if active else 'text']));p.drawText(rect,int(Qt.AlignmentFlag.AlignCenter),{'left':'←','right':'→','above':'↑','below':'↓'}[edge])
         finally:p.end()
+
+
+class PanelTitleButton(QToolButton):
+    def __init__(self, parent, *, close=False):
+        super().__init__(parent)
+        self.close_symbol=close
+        self.setObjectName('dockTitleAction')
+        self.setAutoRaise(True)
+        name='关闭组件' if close else '浮动或停靠组件'
+        self.setToolTip(tr(name));self.setAccessibleName(tr(name))
+
+    def sizeHint(self):
+        return self.iconSize()+QSize(6,4)
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        painter=QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width()/2,self.height()/2)
+        painter.setPen(QPen(self.palette().color(QPalette.ColorRole.ButtonText),1.4))
+        if self.close_symbol:
+            painter.drawLine(-4,-4,4,4);painter.drawLine(-4,4,4,-4)
+        else:
+            painter.drawRect(QRectF(-4,-2,7,7))
+            painter.drawPolyline([QPoint(-2,-4),QPoint(5,-4),QPoint(5,3)])
+        painter.end()
 
 
 class PanelTitleBar(QWidget):
@@ -160,8 +190,8 @@ class PanelTitleBar(QWidget):
         layout=QHBoxLayout(self);layout.setContentsMargins(7,2,3,2);layout.setSpacing(3)
         self.title=QLabel(dock.windowTitle(),self);self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents);layout.addWidget(self.title,1)
         self.controls=[]
-        for icon,callback in ((QStyle.StandardPixmap.SP_TitleBarNormalButton,lambda:dock.setFloating(not dock.isFloating())),(QStyle.StandardPixmap.SP_TitleBarCloseButton,dock.close)):
-            control=QToolButton(self);control.setIcon(self.style().standardIcon(icon));control.setAutoRaise(True);control.clicked.connect(callback);layout.addWidget(control)
+        for close,callback in ((False,lambda:dock.setFloating(not dock.isFloating())),(True,dock.close)):
+            control=PanelTitleButton(self,close=close);control.clicked.connect(callback);layout.addWidget(control)
             self.controls.append(control)
 
     def mousePressEvent(self,event):

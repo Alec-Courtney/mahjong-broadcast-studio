@@ -340,9 +340,9 @@ class SettingsSaveFlowTests(unittest.TestCase):
             self.assertTrue(dialog.apply())
             return QDialog.DialogCode.Rejected
 
-        self.assertEqual(self.main.navigation_buttons['settings'].text(), '系统设置')
+        self.assertEqual(self.main.management_actions['settings'].text(), '系统设置')
         with patch.object(SystemSettingsDialog, 'exec', edit_system):
-            self.main.navigation_buttons['settings'].click()
+            self.main.management_actions['settings'].trigger()
         self.assertEqual(opened, ['系统设置'])
         self.assertTrue(self.main.isAnimated())
         workspace = self.main.open_event_settings('presentation')
@@ -361,6 +361,32 @@ class SettingsSaveFlowTests(unittest.TestCase):
         self.assertFalse(panel.live_riichi.isChecked())
         self.assertEqual(panel.postmatch_chart_hold.value(), 18)
         self.assertTrue(self.main.isAnimated())
+
+    def test_hud_settings_live_in_event_settings_and_follow_the_event(self):
+        panel = self.main.broadcast_panel()
+        self.assertFalse(hasattr(panel, 'hud_opacity'))
+        workspace = self.main.open_event_settings('presentation')
+        self.assertIs(panel.hud_opacity.window(), workspace)
+        self.assertEqual(panel.hud_opacity.value(), 65)
+        self.assertTrue(panel.show_match_title.isChecked())
+
+        self.model.field('honba', 2)
+        undo_count = len(self.model.undo)
+        panel.hud_opacity.setValue(38)
+        panel.show_match_title.setChecked(False)
+        self.assertTrue(workspace.save_changes(), workspace.status.text())
+        self.assertEqual(len(self.model.undo), undo_count)
+        self.model.history('undo')
+        config = self.model.state['broadcast']['config']
+        self.assertEqual((config['hud_opacity'], config['show_match_title']), (.38, False))
+
+        first = self.model.event['id']
+        self.store.create('另一赛事', 'team_league')
+        self.assertEqual(panel.hud_opacity.value(), 65)
+        self.assertTrue(panel.show_match_title.isChecked())
+        self.store.open(first)
+        self.assertEqual(panel.hud_opacity.value(), 38)
+        self.assertFalse(panel.show_match_title.isChecked())
 
     def test_embedded_statistics_can_save_with_an_unrelated_roster_edit(self):
         workspace = self.main.open_event_settings('statistics')

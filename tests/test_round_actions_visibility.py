@@ -174,6 +174,42 @@ class RoundActionVisibilityTests(unittest.TestCase):
         self.ui.quick_actions['draw'].click()
         self.assertEqual(self.model.state['lastResult']['tenpai'], [0])
 
+    def test_clean_scene_restart_can_restore_output_in_one_action(self):
+        for control, global_output in (('header', True), ('quick_scene', False), ('broadcast', False)):
+            with self.subTest(control=control):
+                self.manager.set_overlays_visible(global_output)
+                self.manager.apply_scene('clean')
+                self.assertTrue(self.ui.close())
+                self.ui.deleteLater()
+                APP.processEvents()
+
+                self.model = Model(self.tmp.name)
+                self.assertEqual(self.model.settings['broadcast_scene'], 'clean')
+                self.assertEqual(self.model.settings['show_overlays'], global_output)
+                self.manager = OverlayManager(self.model)
+                self.ui = Console(self.model, self.manager)
+                self.ui.show()
+                settle(APP)
+                self.assertTrue(self.ui.workspace.docks['players'].isVisible())
+                self.assertTrue(self.manager.players_capture.isVisible())
+                self.assertFalse(self.manager.player_capture_visible())
+                self.assertFalse(self.ui.overlays.isChecked())
+
+                if control == 'header':
+                    self.ui.overlays.click()
+                elif control == 'quick_scene':
+                    scene = self.ui.quick_scene
+                    scene.setCurrentIndex(scene.findData('table'))
+                    scene.activated.emit(scene.currentIndex())
+                else:
+                    self.ui.broadcast_panel().scene('table')
+
+                self.assertTrue(self.ui.overlays.isChecked())
+                self.assertTrue(self.manager.player_capture_visible())
+                loaded = Model(self.tmp.name)
+                self.assertEqual(loaded.settings['broadcast_scene'], 'table')
+                self.assertTrue(loaded.settings['show_overlays'])
+
     def test_score_strip_clicks_persist_when_global_output_is_on_or_off(self):
         for global_output in (False, True):
             self.manager.set_overlays_visible(global_output)

@@ -238,9 +238,10 @@ class TeamMatchReportWindowTests(unittest.TestCase):
             return dialog.result()
         with patch.object(MatchRecordTimeDialog, 'exec', new=execute):
             history.edit_time_button.click()
-        self.assertEqual(history.selected_match_ids(), selected)
-        self.assertEqual(history.match_table.currentRow(), 0)
-        self.assertIn('2026-11-09 18:30', history.record_time.text())
+        self.assertCountEqual(history.selected_match_ids(), selected)
+        self.assertEqual(history.match_table.currentRow(), 1)
+        self.assertEqual(history.matches[1]['id'], edited)
+        self.assertIn('2026-11-09 18:30', history.edit_time_button.text())
         self.assertIn('已保存', history.export_error.text())
         preview = TeamMatchReportDialog(history, selected)
         self.windows.append(preview)

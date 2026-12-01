@@ -56,6 +56,15 @@ def display_score(state,index,mode='immediate'):
  player=state['players'][index]
  return player['score']+(1000 if mode=='deferred' and state['phase']=='playing' and player['riichi'] else 0)
 
+def deferred_sticks(state,mode):
+ """Only this hand's declarations are held back. Carried sticks stay visible."""
+ if mode=='deferred' and state['phase']=='playing':
+  return 1000*sum(bool(player['riichi']) for player in state['players'])
+ return 0
+
+def display_pot(state,mode='immediate'):
+ return max(0,state['pot']-deferred_sticks(state,mode))
+
 def payment_lines(before,after,mode='immediate'):
  totals=[display_score(after,i,mode)-display_score(before,i,mode) for i in range(4)]
  if mode!='deferred' or after.get('phase')=='playing':return [(v,0) for v in totals]

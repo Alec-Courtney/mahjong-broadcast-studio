@@ -117,6 +117,32 @@ class SettingsTests(unittest.TestCase):
             self.assertLess(surface.palette().color(QPalette.ColorRole.WindowText).lightness(), 90)
         self.assertEqual(Model(self.tmp.name).settings['console_theme'], 'light')
 
+    def test_native_selection_tracks_theme_and_dark_text_stays_legible(self):
+        from desk_theme import PALETTES
+        for theme in ('light', 'dark'):
+            self.model.setting('console_theme', theme)
+            for window in (self.ui, self.dialog):
+                native = window.palette()
+                self.assertEqual(native.color(QPalette.ColorRole.Highlight).name(), PALETTES[theme]['row_selected'])
+                self.assertEqual(native.color(QPalette.ColorRole.HighlightedText).name(), PALETTES[theme]['row_text'])
+
+        def luminance(color):
+            rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
+            return sum(v * weight for v, weight in zip(linear, (.2126, .7152, .0722)))
+
+        colors = PALETTES['dark']
+        for foreground, background, minimum in (
+            ('text', 'panel', 4.5), ('text', 'input', 4.5), ('muted', 'field', 4.5),
+            ('row_text', 'row_selected', 4.5), ('primary_text', 'primary', 4.5),
+            ('choice_text', 'choice', 4.5), ('riichi_text', 'riichi', 4.5), ('tenpai_text', 'tenpai', 4.5),
+            ('success', 'alternate', 4.5), ('error', 'alternate', 4.5),
+            ('row_edge', 'row_selected', 3), ('scroll_thumb', 'scroll_track', 3),
+        ):
+            with self.subTest(foreground=foreground, background=background):
+                dark, light = sorted((luminance(colors[foreground]), luminance(colors[background])))
+                self.assertGreaterEqual((light + .05) / (dark + .05), minimum)
+
     def test_search_navigates_and_handles_no_matches(self):
         self.dialog.search.setText('字体')
         self.assertEqual(self.dialog.nav.currentItem().text(0), '字体与字号')

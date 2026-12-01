@@ -29,6 +29,7 @@ def manual_probe(ui_only, package_paths):
     assert all(find_spec(name) is None for name in OPTIONAL)
 
     import run
+    import console
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     from recognition_config import default_recognition_config
@@ -44,7 +45,7 @@ def manual_probe(ui_only, package_paths):
         model.settings.update(show_overlays=False, topmost=False)
         return model
 
-    class ManualConsole(run.Console):
+    class ManualConsole(console.Console):
         def show(self):
             super().show()
             QTimer.singleShot(0, self.exercise_manual_workflow)
@@ -110,7 +111,17 @@ def manual_probe(ui_only, package_paths):
                 QApplication.exit(1)
 
     run.create_model = create_hidden_output
-    run.Console = ManualConsole
+    console.Console = ManualConsole
+    start_windows = run.StudioWindows.start
+
+    def start_manual_workflow(windows):
+        first = start_windows(windows)
+        if not ui_only:
+            assert first is windows.workbench and windows.console is None
+            QTimer.singleShot(0, first.desk_button.click)
+        return first
+
+    run.StudioWindows.start = start_manual_workflow
     with tempfile.TemporaryDirectory(prefix='tmp-manual-only-', dir=ROOT/'tests') as directory:
         sys.argv = ['run.py', '--data-dir', directory]
         if ui_only:

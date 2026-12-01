@@ -8,11 +8,11 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFontComboBox, QFormLayout, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QScrollArea, QStackedWidget, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget, QMenu, QFileDialog, QGroupBox, QApplication, QSizePolicy, QAbstractSpinBox,
+    QVBoxLayout, QWidget, QMenu, QFileDialog, QGroupBox, QSizePolicy, QAbstractSpinBox,
 )
 from desk_theme import apply_theme, palette
 from i18n import LANGUAGES, tr
-from ui_widgets import button, choice, decimal, integer, note, row, selected, WindowScaleSpinBox
+from ui_widgets import button, choice, decimal, integer, note, row, selected, size_dialog, WindowScaleSpinBox
 from settings_window import SettingsWindow, pending_spin_edits
 from settings_drafts import merge_draft as _merge_draft
 from recognition_settings import RecognitionSettingsPage
@@ -41,11 +41,7 @@ class SettingsDialog(RecognitionSettingsPage, SettingsWindow):
         if self._event_editor:
             root.setContentsMargins(4,4,4,4)
         else:
-            self.setMinimumSize(760, 540)
-            screen = main.screen() or QApplication.primaryScreen()
-            available = screen.availableGeometry() if screen else None
-            self.resize(min(1000, available.width()-48) if available else 1000,
-                        min(720, available.height()-64) if available else 720)
+            size_dialog(self,1280,860,minimum=(740,460))
             title = QLabel('工作台设置')
             title.setObjectName('sectionTitle')
             root.addWidget(title)
@@ -231,6 +227,7 @@ class SettingsDialog(RecognitionSettingsPage, SettingsWindow):
         layout.addWidget(note('关闭只隐藏副露，已录入的牌保留。收支动画会下移靠近选手卡，不再预留副露行。'))
         if not self._event_editor:
             self.riichi_payment = choice([('立即扣点', 'immediate'), ('局末单列', 'deferred')])
+            self.riichi_payment.setToolTip('立即扣点时，立直同时增加场上供托。局末单列时，本局立直棒在结算时显示，上局结转的供托继续显示。')
             selected(self.riichi_payment, self.model.settings.get('riichi_payment_mode', 'immediate'))
             layout.addLayout(row('立直棒', self.riichi_payment, 1))
             layout.addWidget(note('局末单列：上行显示立直棒收支，下行显示通常和牌收支。自己的立直棒在自己和牌时抵消。'))

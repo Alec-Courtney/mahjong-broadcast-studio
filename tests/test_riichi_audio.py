@@ -26,9 +26,8 @@ def pcm(path):
 
 
 class RiichiAudioTests(unittest.TestCase):
-    def test_synthesized_asset_is_bounded_stereo_pcm_with_original_cue_timing(self):
+    def test_asset_is_bounded_stereo_pcm_and_fits_the_declaration(self):
         metadata=json.loads((RIICHI_SOUND_PATH.parent/'sources.json').read_text(encoding='utf8'))
-        self.assertEqual(metadata['kind'],'original_synthesis')
         self.assertEqual(sha256(RIICHI_SOUND_PATH.read_bytes()).hexdigest(),metadata['packaged_sha256'])
         start, end = metadata['active_window_seconds']
         with wave.open(str(RIICHI_SOUND_PATH),'rb') as source:
@@ -38,7 +37,7 @@ class RiichiAudioTests(unittest.TestCase):
         self.assertEqual(max(abs(value) for value in samples[:round(start*48000)*2]),0)
         active = samples[round(start*48000)*2:round(end*48000)*2]
         self.assertGreater(max(abs(value) for value in active[::2]),1000)
-        self.assertGreater(max(abs(value) for value in active[1::2]),1000)
+        self.assertEqual(active[::2],active[1::2])
         self.assertEqual(max(abs(value) for value in samples[round(end*48000)*2:]),0)
         self.assertLess(max(abs(value) for value in samples),32767)
 

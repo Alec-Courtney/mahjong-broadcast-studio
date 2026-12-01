@@ -2,6 +2,7 @@
 COLUMNS = {
     'rank': ('排名', 68, 'int'), 'name': ('个人昵称', 160, 'text'),
     'team': ('队伍名称', 168, 'text'), 'points': ('个人积分', 112, 'decimal'),
+    'raw_points': ('素点', 112, 'decimal'),
     'games': ('场次数', 110, 'text'), 'average_rank': ('平均顺位', 106, 'average'),
     'first': ('1位次数', 92, 'int'), 'second': ('2位次数', 92, 'int'),
     'third': ('3位次数', 92, 'int'), 'fourth': ('4位次数', 92, 'int'),
@@ -11,7 +12,7 @@ COLUMNS = {
     'planned': ('计划场次', 110, 'int'), 'remaining': ('剩余场次', 110, 'int'),
     'progress': ('完成进度', 110, 'percent'),
 }
-PERSONAL = ['rank', 'team', 'name', 'points', 'games', 'average_rank', 'first', 'second',
+PERSONAL = ['rank', 'team', 'name', 'points', 'raw_points', 'games', 'average_rank', 'first', 'second',
             'third', 'fourth', 'top_rate', 'top_two_rate', 'avoid_fourth_rate', 'max_score']
 TEAM = ['rank', 'team', 'points', 'leader_gap', 'cutoff_gap', 'games', 'first', 'second', 'third', 'fourth']
 PLAN_COLUMNS = ['planned', 'remaining', 'progress']

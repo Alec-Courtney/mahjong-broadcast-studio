@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 from i18n import tr, signals
 from settings_window import SettingsWindow, form_values, saves_section
+from ui_widgets import size_dialog
 
 
 # Stable action IDs are persisted. Only presentation labels are translated.
@@ -263,7 +264,7 @@ class ShortcutDialog(SettingsWindow):
         super().__init__(parent or controller.window)
         self.controller = controller
         self.setModal(True)
-        self.resize(640, 650)
+        size_dialog(self,820,860)
         layout = QVBoxLayout(self)
         self.description = QLabel()
         self.description.setWordWrap(True)

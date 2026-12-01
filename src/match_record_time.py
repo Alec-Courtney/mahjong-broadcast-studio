@@ -38,6 +38,7 @@ class MatchRecordTimeDialog(QDialog):
         layout.addWidget(self.error)
         self.save_button = button('保存时间', self.save)
         self.save_button.setObjectName('primary')
+        self.save_button.setDefault(True)
         layout.addLayout(row(1, button('取消', self.reject), self.save_button))
         apply_theme(self, model.settings)
 

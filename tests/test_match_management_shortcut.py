@@ -36,7 +36,7 @@ class MatchManagementShortcutTests(unittest.TestCase):
         self.main = Console(self.model, self.manager)
         self.main.resize(1200, 800)
         self.main.show()
-        self.main.navigation_buttons['matches'].click()
+        self.main.management_actions['matches'].trigger()
         APP.processEvents()
         self.dialog = self.main.event_workspace
 
@@ -61,7 +61,8 @@ class MatchManagementShortcutTests(unittest.TestCase):
         return identities
 
     def test_direct_entry_opens_record_and_next_lineup_on_the_same_page(self):
-        self.assertTrue(self.main.navigation_buttons['matches'].isVisible())
+        self.assertTrue(self.main.management_button.isVisible())
+        self.assertIn(self.main.management_actions['matches'], self.main.management_button.menu().actions())
         self.assertTrue(self.dialog.isVisible())
         self.assertEqual(self.dialog.nav.currentRow(), 2)
         self.assertTrue(self.dialog.commit_match_button.isVisible())
@@ -69,7 +70,7 @@ class MatchManagementShortcutTests(unittest.TestCase):
         self.assertEqual(self.dialog.current_match_scores.rowCount(), 4)
         self.assertEqual(self.dialog.current_match_scores.verticalScrollBar().maximum(), 0)
         self.assertIn('进行中', self.dialog.match_record_status.text())
-        self.main.navigation_buttons['matches'].click()
+        self.main.management_actions['matches'].trigger()
         self.assertIs(self.main.event_workspace, self.dialog)
 
     def test_record_once_then_start_selected_players_keeps_event_scores_after_restart(self):

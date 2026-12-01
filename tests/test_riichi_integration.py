@@ -12,6 +12,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+import artwork
 from model import Model,display_score,payment_lines
 from overlays import OverlayManager
 
@@ -135,6 +136,57 @@ class RiichiIntegrationTests(unittest.TestCase):
         self.assertTrue(self.manager.art.model.state['players'][0]['riichi'])
         self.assertEqual(display_score(self.manager.art.model.state,0,'deferred'),30000)
         self.assertFalse(self.manager.animation.active);self.assertEqual(self.manager.art.model.state['pot'],1000)
+
+    def hud_sticks(self):
+        with patch('artwork.text',wraps=artwork.text) as labels:
+            artwork.render_image(self.manager.art,'round',now=self.now.return_value)
+        return next(args[1] for args,_ in labels.call_args_list if args[2:4]==(354,13))
+
+    def test_hud_counts_released_sticks_by_mode_and_keeps_carried_sticks(self):
+        for theme in ('mleague','saikouisen'):
+            for mode in ('immediate','deferred'):
+                with self.subTest(theme=theme,mode=mode):
+                    self.now.return_value=100.
+                    self.model.start_match()
+                    self.model.setting('theme',theme)
+                    self.model.setting('riichi_payment_mode',mode)
+                    self.model.field('pot',2000)
+                    self.model.riichi(0);self.model.riichi(1)
+                    self.assertEqual(self.hud_sticks(),2)
+                    self.now.return_value=102.51;self.manager.tick()
+                    self.assertEqual(self.hud_sticks(),3 if mode=='immediate' else 2)
+                    self.model.riichi(1)
+                    self.assertEqual(self.hud_sticks(),3 if mode=='immediate' else 2)
+                    self.model.draw()
+                    self.assertEqual(self.hud_sticks(),3 if mode=='immediate' else 2)
+                    self.now.return_value+=self.manager.animation.pot_update_ms/1000+.01
+                    self.assertEqual(self.hud_sticks(),3)
+                    self.model.next_hand()
+                    self.assertEqual(self.hud_sticks(),3)
+                    self.model.riichi(1)
+                    # Settle while the fourth stick is still queued.
+                    self.model.settle(dict(type='ron',winner=2,loser=3,han=1,fu=30),None)
+                    self.assertEqual(self.hud_sticks(),3)
+                    self.assertFalse(self.manager.animation.presentation_frame()['players'][1]['riichi'])
+                    self.assertEqual(self.model.state['lastResult']['potAwards'],[dict(player=2,amount=4000)])
+                    self.now.return_value+=self.manager.animation.pot_update_ms/1000+.01
+                    self.assertEqual(self.hud_sticks(),0)
+
+    def test_operator_edit_in_deferred_mode_changes_only_the_visible_pot(self):
+        from console import Console
+        self.console=Console(self.model,self.manager)
+        self.model.set_riichi_effect_enabled(False)
+        self.model.setting('riichi_payment_mode','deferred')
+        self.model.riichi(0);self.model.riichi(1)
+        self.assertEqual((self.console.pot.value(),self.hud_sticks()),(0,0))
+        self.console.pot.setValue(3)
+        self.assertEqual(self.model.state['pot'],5000)
+        self.model.setting('riichi_payment_mode','immediate')
+        self.assertEqual((self.console.pot.value(),self.hud_sticks()),(5,5))
+        self.model.setting('riichi_payment_mode','deferred')
+        self.model.riichi(1)
+        self.assertEqual((self.console.pot.value(),self.hud_sticks()),(3,3))
+        self.assertEqual(self.model.state['pot'],4000)
 
     def test_disabled_effect_keeps_the_original_immediate_and_deferred_payment_policy(self):
         self.model.set_riichi_effect_enabled(False)

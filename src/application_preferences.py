@@ -18,7 +18,7 @@ from session_repository import atomic_json, reject_constant
 
 APPLICATION_KEYS = ('console_theme', 'console_font_family', 'console_font_size',
                     'settings_font_size', 'language', 'console_dock_animations',
-                    'console_meld_tile_scale', 'console_wait_tile_scale')
+                    'console_meld_tile_scale', 'console_wait_tile_scale', 'startup_page')
 
 
 def preference_defaults():
@@ -35,6 +35,8 @@ def capture_preferences(settings):
     from desk_tiles import validate_tile_sizes
     validate_tile_sizes(values)
     validate_console_theme(values['console_theme'])
+    if values['startup_page'] not in ('events','console'):
+        raise ValueError('启动页面无效')
     if values['language'] not in ('zh_CN', 'ja_JP'):
         raise ValueError('界面语言无效')
     if not isinstance(values['console_dock_animations'], bool):

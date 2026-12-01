@@ -20,7 +20,7 @@ This preview improves the desk on small screens. Text, controls and spacing scal
 2. Install 64-bit Python 3.10–3.15. Python 3.13 is the version tested here. [Official Python downloads](https://www.python.org/downloads/windows/)
 3. Double-click [`START-Windows.cmd`](START-Windows.cmd) in the extracted folder. The first launch downloads the base components. They cover manual scoring, event management, and OBS output.
 
-For a separate broadcast desk workspace, use [`START-UI-Only.cmd`](START-UI-Only.cmd) from the source folder.
+The event workspace opens first. Use **进入导播台** to start live production. To open the desk at startup, select **导播台** under **系统设置 → 启动页面**. For a separate broadcast desk workspace, use [`START-UI-Only.cmd`](START-UI-Only.cmd).
 
 The interface supports Simplified Chinese and Japanese. Choose a language in **System Settings → Interface Language** (`系统设置 → 界面语言`).
 
@@ -45,7 +45,7 @@ These independent demos use team names, player names, and portraits from the M.L
 1. In Event Management, create an individual league, team league, or individual knockout event and set up the rules and roster. You can also start with the built-in demo event.
 2. At the broadcast desk, select a seat and enter scores, dora, melds, and tenpai. Review payments before submitting a win or draw.
 3. In Event Settings, configure player cards, qualification conditions, commentary captions, and opening and post-match segments. Preview captions, qualification layouts, title cards, and logos, or click to play a riichi animation. Choose a local music file to preview it and play it during the opening and ending. Capture transparent player cards, sidebars, and full-screen programme windows separately in OBS. [OBS window capture guide](docs/OBS_WINDOW_CAPTURE.md) · [Post-match playback and audio](docs/POSTMATCH_PLAYBACK.md)
-4. After a hanchan, confirm its results and select the next lineup in Match Management. View standings or export PNG and Excel files from Rankings and Results. [Broadcast desk guide](docs/LIVE_CONSOLE.md) · [Event workspace guide](docs/EVENT_WORKSPACE_GUIDE.md)
+4. After a hanchan, open **赛事与设置 → 半庄管理** (Match Management) in the desk’s top bar to confirm the result and select the next lineup. Choose **排名与结果** from the same menu to view standings or export PNG and Excel files. [Broadcast desk guide](docs/LIVE_CONSOLE.md) · [Event workspace guide](docs/EVENT_WORKSPACE_GUIDE.md)
 
 System preferences apply across events. Each event keeps its own settings and match progress. Global and event settings have separate import and export options. A full event backup can include its roster, results, and referenced images and audio. The default event library lives in `data/`. [Settings guide](docs/SETTINGS_NAVIGATION.md)
 

@@ -60,7 +60,7 @@ class SettingsNavigationTests(unittest.TestCase):
 
     def test_management_buttons_use_existing_pages_and_operations(self):
         self.assertFalse({'events','event_settings','roster','reports','schedule','backup','profiles','demo'} & self.dialog.entry_buttons.keys())
-        self.assertFalse(self.main.navigation_buttons['reports'].isHidden())
+        self.assertIn(self.main.management_actions['reports'], self.main.management_button.menu().actions())
         for key, index in dict(broadcast=0, qualification=2, glossary=3, data=4).items():
             with self.subTest(entry=key), patch.object(self.dialog, '_open_broadcast_page') as open_page:
                 self.dialog.entry_buttons[key].click()

@@ -29,7 +29,7 @@ if errorlevel 1 goto failed
 :checkdeps
 ".venv\Scripts\python.exe" -c "from PySide6.QtWidgets import QApplication; from PySide6.QtQml import QJSEngine; import mahjong" >nul 2>&1
 if not errorlevel 1 goto launch
-echo 正在安装基础组件，请保持联网。安装完成后会自动打开导播台。
+echo 正在安装基础组件，请保持联网。安装完成后会按启动设置打开程序。
 ".venv\Scripts\python.exe" -m pip install --log ".venv\install.log" -r requirements.txt
 if errorlevel 1 goto failed
 :launch

@@ -43,8 +43,11 @@ class SidebarPresetUITests(unittest.TestCase):
         self.assertFalse(self.main.sidebar_preset_buttons['team-ranking'].isEnabled())
         self.main.resize(960,620);APP.processEvents()
         self.assertGreater(self.main.navigation_scroll.verticalScrollBar().maximum(),0)
-        self.assertTrue(self.main.sidebar_presets_manage_button.isHidden())
-        self.assertFalse(self.main.navigation_buttons['settings'].isHidden())
+        self.assertIn(self.main.management_actions['presets'],self.main.management_button.menu().actions())
+        self.assertFalse(self.main.navigation_scroll.isAncestorOf(self.main.management_button))
+        nav=self.main.navigation_scroll
+        for live_control in (self.main.player_animation_button,self.main.quick_scene,self.main.sidebar_close_button):
+            self.assertTrue(nav.viewport().rect().contains(live_control.mapTo(nav.viewport(),live_control.rect().center())))
         last=self.main.sidebar_preset_buttons['team-ranking']
         self.main.navigation_scroll.ensureWidgetVisible(last);APP.processEvents()
         position=last.mapTo(self.main.navigation_scroll.viewport(),last.rect().center())

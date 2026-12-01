@@ -114,8 +114,8 @@ class CornerEditorTests(unittest.TestCase):
         self.assertTrue(self.ui.corner_group.isAncestorOf(self.ui.quick_corner))
         self.assertFalse(self.ui.presentation_group.isAncestorOf(self.ui.quick_corner))
         before=copy.deepcopy(self.model.state);history=(len(self.model.undo),len(self.model.redo))
-        self.ui.font_larger_button.click();self.assertEqual(self.model.settings['console_font_size'],15)
-        self.ui.font_smaller_button.click();self.assertEqual(self.model.settings['console_font_size'],14)
+        self.ui.font_larger_action.trigger();self.assertEqual(self.model.settings['console_font_size'],15)
+        self.ui.font_smaller_action.trigger();self.assertEqual(self.model.settings['console_font_size'],14)
         self.assertEqual(self.model.state,before);self.assertEqual((len(self.model.undo),len(self.model.redo)),history)
         actions=self.ui.player_animation_menu.actions()
         with patch.object(self.manager,'replay_players',create=True) as replay_players:
@@ -132,9 +132,8 @@ class CornerEditorTests(unittest.TestCase):
         for width,height in ((960,620),(1460,1000)):
             self.ui.resize(width,height);settle(APP)
             nav=self.ui.navigation_scroll;self.assertEqual(nav.horizontalScrollBar().maximum(),0)
-            for widget in (self.ui.font_smaller_button,self.ui.font_larger_button,self.ui.player_animation_button,
-                           self.ui.quick_corner,self.ui.corner_bottom_text,
-                           self.ui.corner_apply_button,self.ui.corner_logo_button):
+            for widget in (self.ui.management_button,self.ui.workspace_menu_button,self.ui.player_animation_button,
+                           self.ui.quick_corner,self.ui.corner_bottom_text,self.ui.corner_apply_button):
                 reveal(widget,APP);self.assertTrue(visibility(widget,self.ui)['visible'],widget.objectName())
         editor=self.ui.open_corner_header()
         self.assertIs(self.ui.broadcast_panel().open_corner_editor(),editor)

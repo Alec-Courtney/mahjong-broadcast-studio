@@ -7,13 +7,13 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from PySide6.QtCore import Qt, QSignalBlocker, QRectF, QSize
-from PySide6.QtGui import QPainter, QColor, QIcon, QImage, QPixmap, QKeySequence
+from PySide6.QtGui import QPainter, QColor, QIcon, QImage, QPixmap, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,QGroupBox,QGridLayout,
     QScrollArea, QSizePolicy, QStackedWidget, QStyledItemDelegate, QTableWidgetSelectionRange, QVBoxLayout, QWidget,QInputDialog,QMenu,QMessageBox,
 )
-from ui_widgets import button, row, choice, integer, decimal, note, selected, table, item
+from ui_widgets import button, row, choice, integer, decimal, note, selected, size_dialog, table, item
 from desk_theme import apply_theme, status as set_status_style
 from color_input import ColorDelegate, ColorInput
 from event_store import EventStore, KINDS, validate_event, now
@@ -41,7 +41,7 @@ def history_baseline(player):
 
 class ColumnDialog(SettingsWindow):
     def __init__(self, parent, event, mode):
-        super().__init__(parent); self.event_data=event; self.mode=mode; self.setWindowTitle('调整榜单列'); self.resize(400,600)
+        super().__init__(parent); self.event_data=event; self.mode=mode; self.setWindowTitle('调整榜单列'); size_dialog(self,580,760)
         layout=QVBoxLayout(self); layout.addWidget(note('拖动或使用上移/下移调整顺序，勾选需要显示的列。排名和名称必须保留。'))
         self.names=copy.deepcopy(event.get('report_headers',{}).get(mode,{}))
         self.list=QListWidget(); self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove); layout.addWidget(self.list)
@@ -195,13 +195,14 @@ class NodeDialog(QDialog):
 
 
 class ResultEntryDialog(QDialog):
-    def __init__(self,parent,record=None,node=None):
-        super().__init__(parent);self.workspace=parent;self.model=parent.model;self.record=record;self.node=node;self.preview=None
-        self.setWindowTitle('半庄成绩更正与逐局收支' if record else '补录其他桌成绩');self.resize(620,560)
+    def __init__(self,workspace,record=None,node=None,*,parent=None):
+        super().__init__(parent or workspace);self.workspace=workspace;self.model=workspace.model;self.record=record;self.node=node;self.preview=None
+        self.setWindowTitle('半庄成绩更正与逐局收支' if record else '补录其他桌成绩')
+        preferred_size = (1280,840) if record else (820,670)
+        size_dialog(self,*preferred_size)
         if record:
             from hand_history_panel import ArchivedHandHistoryWidget
             from PySide6.QtWidgets import QTabWidget
-            self.resize(1080,700)
             outer=QVBoxLayout(self);self.tabs=QTabWidget();outer.addWidget(self.tabs)
             score_page=QWidget();self.tabs.addTab(score_page,'成绩更正');layout=QVBoxLayout(score_page)
             self.ledger=ArchivedHandHistoryWidget(self,record);self.tabs.addTab(self.ledger,'逐局收支')
@@ -265,10 +266,9 @@ class ResultsDialog(QDialog):
         self.event_id=workspace.model.event['id']
         self.matches=[]
         self.setWindowTitle('已确认成绩与更正')
-        self.resize(1120,620)
-        self.setMinimumSize(920,440)
+        size_dialog(self,1440,850,minimum=(760,410))
         layout=QVBoxLayout(self)
-        layout.addWidget(note('每条半庄分两行展示，每行两名选手；pt 为判罚后的入账积分。悬停选手可查看最终持点。'))
+        layout.addWidget(note('最新记录在前。点击时间可修改日期和时间，双击选手或积分可更正该选手的最终持点。'))
         self.table=table(['记录标题','来源','记录时间','选手 / 扣分详情','入账 pt','选手 / 扣分详情','入账 pt'])
         self.table.setAlternatingRowColors(False)
         header=self.table.horizontalHeader()
@@ -287,10 +287,16 @@ class ResultsDialog(QDialog):
         self.edit_time_button=button('修改记录时间',self.edit_record_time)
         self.penalties_button=button('选中半庄的判罚',self.penalties)
         self.delete_button=button('删除选中半庄记录',self.delete)
-        layout.addLayout(row(self.edit_button,self.history_button,self.edit_time_button,self.penalties_button,self.delete_button,1,button('关闭',self.close)))
+        layout.addLayout(row(self.edit_button,self.history_button,self.edit_time_button,self.penalties_button,1))
+        layout.addLayout(row(self.delete_button,1,button('关闭',self.close)))
         self.table.itemSelectionChanged.connect(self.select_record)
         self.table.currentCellChanged.connect(self.select_record)
-        self.table.cellDoubleClicked.connect(lambda *_:self.edit())
+        self.table.cellClicked.connect(self.click_cell)
+        self.table.cellDoubleClicked.connect(self.open_cell)
+        for key in (Qt.Key.Key_F2,Qt.Key.Key_Return,Qt.Key.Key_Enter):
+            shortcut=QShortcut(QKeySequence(key),self.table)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(self.edit_current_cell)
         self.workspace.model.changed.connect(self.reload)
         self.reload()
 
@@ -318,13 +324,18 @@ class ResultsDialog(QDialog):
         self.penalties_button.setEnabled(record is not None)
         self.delete_button.setEnabled(record is not None)
 
-    def reload(self,*_):
+    def reload(self,before=None,after=None,kind=None):
         from event_results import recorded_time
 
+        current=self.workspace.model.event['id']==self.event_id
+        if current and kind and kind!='import' and reports.confirmed_matches(before)==reports.confirmed_matches(after):
+            return
         selected_record=self.selected_record()
         identity=selected_record['id'] if selected_record else None
-        self.matches=(reports.confirmed_matches(self.workspace.model.state)
-                      if self.workspace.model.event['id']==self.event_id else [])
+        selected_column=max(0,self.table.currentColumn())
+        selected_line=self.table.currentRow()%2 if selected_column>=3 else 0
+        self.matches=(reports.newest_confirmed_matches(self.workspace.model.state)
+                      if current else [])
         with QSignalBlocker(self.table):
             self.table.clearSpans()
             self.table.clearContents()
@@ -332,8 +343,9 @@ class ResultsDialog(QDialog):
             self.table.setColumnWidth(2,max(114,self.table.fontMetrics().horizontalAdvance('0000-00-00')+24))
             self.populate_records(recorded_time)
             self.table.resizeRowsToContents()
-            index=next((index for index,record in enumerate(self.matches) if record['id']==identity),0)
-            if self.matches:self.table.setCurrentCell(index*2,0)
+            index=next((index for index,record in enumerate(self.matches) if record['id']==identity),None)
+            if index is not None:self.table.setCurrentCell(index*2+selected_line,selected_column)
+            elif self.matches:self.table.setCurrentCell(0,0)
         self.select_record()
         if not self.matches:self.status.setText(tr('此赛事暂无已确认的半庄。'))
 
@@ -349,7 +361,7 @@ class ResultsDialog(QDialog):
                     metadata[0]+='\n'+tr('队伍判罚')+'：'+teams[entry['target']]+' '+self.penalty_text(entry)
             for column,value in metadata.items():
                 cell=item(value,record['id'],editable=False)
-                cell.setToolTip(str(value).replace('\n',' '))
+                cell.setToolTip(tr('点击修改记录时间') if column==2 else str(value).replace('\n',' '))
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter if column else Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft)
                 self.table.setItem(start,column,cell)
                 self.table.setSpan(start,column,2,1)
@@ -364,8 +376,10 @@ class ResultsDialog(QDialog):
                 if isinstance(score,(int,float)):tooltip.append(tr('最终持点')+f'：{score:,}')
                 tooltip.extend(entry['note'] for entry in penalties if entry.get('note'))
                 cell.setToolTip('\n'.join(tooltip))
+                cell.setData(Qt.ItemDataRole.UserRole+1,result['id'])
                 self.table.setItem(line,column,cell)
                 points=item(f"{result['points']:+,.1f}".replace('-','−'),record['id'],editable=False)
+                points.setData(Qt.ItemDataRole.UserRole+1,result['id'])
                 points.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(line,column+1,points)
 
@@ -379,13 +393,28 @@ class ResultsDialog(QDialog):
             self.workspace.show_match_penalties(record['id'],self)
             self.reload()
 
+    def click_cell(self,row,column):
+        if column==2:
+            self.table.setCurrentCell(row,column)
+            self.edit_record_time()
+
+    def edit_current_cell(self):
+        row,column=self.table.currentRow(),self.table.currentColumn()
+        if row<0:return
+        if column==2:self.edit_record_time()
+        else:self.open_cell(row,column)
+
+    def open_cell(self,row,column):
+        if column==2:return
+        self.table.setCurrentCell(row,column)
+        record=self.selected_record()
+        if record:
+            cell=self.table.item(row,column)
+            self.workspace.edit_result(record,cell.data(Qt.ItemDataRole.UserRole+1) if cell else None,parent=self)
+
     def edit(self):
         record=self.selected_record()
-        if not record:return
-        dialog=ResultEntryDialog(self.workspace,record=record)
-        try:
-            if dialog.exec()==QDialog.DialogCode.Accepted:self.reload();self.workspace.refresh_reports();self.workspace.refresh_bracket()
-        finally:dialog.deleteLater()
+        if record:self.workspace.edit_result(record,parent=self)
 
     def show_hand_history(self):
         from hand_history_panel import ArchivedHandHistoryDialog
@@ -503,19 +532,28 @@ class TeamAssignmentDelegate(QStyledItemDelegate):
 
 
 class EventWorkspaceDialog(SettingsWindow):
-    def __init__(self,main):
-        super().__init__(main); self.main=main; self.model=main.model; self.loading=False
+    def __init__(self,main=None,*,model=None,open_desk=None):
+        super().__init__(main); self.main=main; self.model=model if main is None else main.model; self.loading=False
+        self.open_desk=open_desk
         self.store=self.model.event_store or EventStore(self.model)
         self._report_source=None;self._reports={};self.report_data=None;self._output_report=None
         self.broadcast_settings=None;self.output_editor=None
-        self.setWindowTitle('赛事工作台'); self.resize(1240,820); self.setMinimumSize(980,650)
+        self.setWindowTitle('赛事工作台'); size_dialog(self,1480,930,minimum=(760,480))
+        if main is None:
+            self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose,True)
+            self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint,True)
         root=QVBoxLayout(self); self.heading=QLabel(); self.heading.setProperty('i18n_literal',True);self.heading.setStyleSheet('font-size:21px;font-weight:600;padding:6px 0');root.addWidget(self.heading)
         self.demo_description=QLabel();self.demo_description.setWordWrap(True);self.demo_description.setProperty('i18n_literal',True);self.demo_description.setTextFormat(Qt.TextFormat.PlainText);self.demo_description.setObjectName('muted');root.addWidget(self.demo_description)
-        body=QHBoxLayout(); self.nav=QListWidget(); self.nav.setFixedWidth(164)
-        self.nav.addItems(['赛事库','赛事设置','名册与场次','排名与结果','淘汰赛程','备份与说明']);body.addWidget(self.nav)
+        body=QHBoxLayout(); sidebar=QVBoxLayout(); self.nav=QListWidget(); self.nav.setFixedWidth(164)
+        self.nav.addItems(['赛事库','赛事设置','名册与场次','排名与结果','淘汰赛程','备份与说明']);sidebar.addWidget(self.nav,1)
+        sidebar.addWidget(button('成绩记录与更正',self.show_confirmed_results))
+        sidebar.addWidget(button('系统设置',self.open_system_settings));body.addLayout(sidebar)
         self.pages=QStackedWidget();body.addWidget(self.pages,1);root.addLayout(body,1)
-        self.status=QLabel(); self.status.setWordWrap(True);self.status.setMinimumHeight(28); self.status.setProperty('i18n_literal',True);root.addWidget(self.status)
-        root.addLayout(row(QLabel('赛事规则、进度和成绩分别保存，可从赛事库切换。'),1,button('保存修改',self.save_changes),button('返回导播台',self.close)))
+        self.status=QLabel(); self.status.setWordWrap(True);self.status.setProperty('i18n_literal',True)
+        self.desk_button=button('进入导播台' if main is None else '返回导播台',self.go_to_desk)
+        self.desk_button.setObjectName('primary')
+        footer=QHBoxLayout();footer.addWidget(self.status,1)
+        footer.addWidget(button('保存修改',self.save_changes));footer.addWidget(self.desk_button);root.addLayout(footer)
         self.build_library();self.build_general();self.build_roster();self.build_reports();self.build_bracket();self.build_backup()
         self.nav.currentRowChanged.connect(self.select_page);self.model.changed.connect(self.on_model_changed);self.model.display_changed.connect(self.on_display_changed)
         self.loaded_id=None;self.reload_all();self.nav.setCurrentRow(0)
@@ -525,6 +563,43 @@ class EventWorkspaceDialog(SettingsWindow):
         self.track_settings('roster',self.roster_draft_values,self.save_roster)
         self.track_settings('teams',lambda:form_values(self.teams,self.team_logo_drafts) if self.is_team_event() else (),self.save_teams)
         self.track_settings('seats',lambda:form_values(*self.table_seats),self.save_table_seats)
+        self.finished.connect(self.close_previews)
+
+    def go_to_desk(self):
+        if self.main is None:
+            self.open_desk()
+        elif self.close():
+            self.main.raise_()
+            self.main.activateWindow()
+
+    def attach_console(self,main):
+        self.main=main
+        self._settings_owner=main
+        self.set_transient_owner(main)
+        main.destroyed.connect(self.deleteLater)
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose,False)
+        self.desk_button.setText(tr('返回导播台'))
+        self.broadcast_setup_button.hide()
+        if self.nav.currentRow()==1:self.ensure_event_settings()
+
+    def open_system_settings(self):
+        from system_settings import SystemSettingsDialog
+        dialog=SystemSettingsDialog(self)
+        try:dialog.exec()
+        finally:dialog.deleteLater()
+
+    def close_previews(self):
+        if getattr(self,'report_preview',None):self.report_preview.close()
+        if self.main is None and getattr(self,'output',None):self.output.close()
+
+    def _confirm_close(self):
+        if not super()._confirm_close():return False
+        output=getattr(self,'output',None)
+        if self.main is None and output:
+            try:self.model.save_preferences(dict(self.model.settings,report_output_geometry=list(output.geometry().getRect())))
+            except (OSError,ValueError) as error:
+                set_status_style(self.status,'error');self.status.setText(str(error));return False
+        return True
     def after_settings_saved(self):self.reload_all()
     def discard_settings(self):self.reload_all()
     def scroll_page(self):
@@ -546,6 +621,8 @@ class EventWorkspaceDialog(SettingsWindow):
         page.addWidget(note('首次使用可双击列表中的「【演示】」赛事，也可点「导入完整赛事备份包」选择 demo-suite 文件夹里的示例。计分与试播步骤见「备份与说明」。'))
         self.library_events = {}
         self.library=table(['赛事名称','赛制','选手','已确认半庄','状态']);self.library.setMinimumHeight(235);page.addWidget(self.library)
+        self.library.horizontalHeader().setStretchLastSection(False)
+        self.library.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch)
         self.library.cellDoubleClicked.connect(lambda *_:self.open_selected())
         self.library_history = button('查看历史成绩', self.show_selected_history)
         self.library_delete = button('删除选中赛事', self.delete_selected)
@@ -627,14 +704,19 @@ class EventWorkspaceDialog(SettingsWindow):
         self.run(remove, '赛事及其本地数据已删除')
     def open_selected(self):
         identity = self.selected_id(self.library)
-        if not identity or identity == self.model.event['id'] or not self.prepare_event_change():
+        if not identity:return
+        if identity == self.model.event['id']:
+            self.nav.setCurrentRow(2)
+            return
+        if not self.prepare_event_change():
             return
 
         def open_event():
-            if (self.model.path/'session.json').is_file():
+            if getattr(self.main,'manager',None) and (self.model.path/'session.json').is_file():
                 self.main.manager.save_geometry()
             self.store.open(identity)
             self._event_context_change.finish(skip=self)
+            self.nav.setCurrentRow(2)
 
         self.run(open_event, '赛事已打开，规则、外观和比赛进度已加载')
     def ask_event_change(self):
@@ -653,7 +735,7 @@ class EventWorkspaceDialog(SettingsWindow):
         if not self.prepare_event_change():return
         def create():
             source=self.settings_source.currentData()
-            self.main.manager.save_geometry()
+            if getattr(self.main,'manager',None):self.main.manager.save_geometry()
             self.store.create(self.new_name.text(),self.new_kind.currentData(),
                               settings_source=source if source!='file' else None,
                               settings_file=self.settings_file if source=='file' else None)
@@ -684,6 +766,7 @@ class EventWorkspaceDialog(SettingsWindow):
             control.setProperty('compactUma', True)
             control.setFixedWidth(124)
         self.oka=QCheckBox('启用起点与精算原点差额的头名奖励');self.tie=choice([('按起家顺序','initial_seat'),('平分顺位分','share')]);self.riichi_payment=choice([('立即扣点','immediate'),('局末单列','deferred')]);self.kiriage=QCheckBox('切上满贯');self.kazoe=QCheckBox('累计役满')
+        self.riichi_payment.setToolTip('立即扣点时，立直同时增加场上供托。局末单列时，本局立直棒在结算时显示，上局结转的供托继续显示。')
         self.oka.setToolTip('头名额外获得四家的起点差额。例如 25,000 开场、30,000 精算，奖励为 +20 pt。四家顺位分合计须为 0。')
         form.addRow('新半庄开场点数',self.start_points);form.addRow('精算原点',self.return_points);form.addRow('1 / 2 / 3 / 4 位顺位分',row(*self.uma,1));form.addRow('',self.oka);form.addRow('半庄同点处理',self.tie);form.addRow('立直棒显示',self.riichi_payment);form.addRow('',row(self.kiriage,self.kazoe));page.addLayout(form)
         page.addWidget(note('每人或每队可以在“名册与场次”单独覆盖计划场次。开场点数用于下一半庄。累计积分同分时，先达到者在前。同一半庄达到同分时按席位顺序。'))
@@ -693,6 +776,9 @@ class EventWorkspaceDialog(SettingsWindow):
         transfer_layout.addWidget(note('设置文件用于迁移规则、播出配置与相关素材。成绩、名册和比赛进度请使用完整赛事备份。'))
         transfer_layout.addLayout(row(button('导出赛事设置',self.export_event_template),
                                       button('导入赛事设置',self.import_event_template),1))
+        if self.open_desk:
+            self.broadcast_setup_button=button('进入导播台设置播出',lambda:self.open_desk(settings=True))
+            page.addLayout(row(self.broadcast_setup_button,1))
         page.insertWidget(0,transfer);page.addStretch()
     def export_event_template(self):
         filename,_=QFileDialog.getSaveFileName(self,tr('导出赛事设置'),
@@ -1293,6 +1379,19 @@ class EventWorkspaceDialog(SettingsWindow):
         dialog=ResultsDialog(self)
         try:return dialog.exec()
         finally:dialog.deleteLater()
+
+    def edit_result(self,record,player=None,*,parent=None):
+        dialog=ResultEntryDialog(self,record=record,parent=parent)
+        if player:
+            for seat,score in zip(dialog.seats,dialog.scores):
+                if seat.currentData()==player:
+                    score.setFocus();score.selectAll();break
+        else:
+            dialog.title.setFocus();dialog.title.selectAll()
+        try:
+            if dialog.exec()==QDialog.DialogCode.Accepted:
+                self.refresh_reports();self.refresh_bracket()
+        finally:dialog.deleteLater()
     def show_current_penalties(self):
         self.show_match_penalties(self.model.state['id'])
 
@@ -1513,7 +1612,7 @@ class EventWorkspaceDialog(SettingsWindow):
         self.report_page_label.setProperty('i18n_literal', True)
         page.addLayout(row(button('导出完整榜单图片',self.export_png),button('导出彩色 Excel',self.export_xlsx),button('播出当前榜',self.show_report),1))
         page.addLayout(row(self.report_previous, self.report_page_label, self.report_next, 1))
-        page.addLayout(row(button('补录其他桌成绩',self.manual_result),button('成绩记录与更正',self.show_confirmed_results),
+        page.addLayout(row(button('补录其他桌成绩',self.manual_result),
             button('查看历史成绩', lambda: self.show_event_history()),1))
         self.team_results_button=button('选择半庄生成队伍结果图',self.show_team_results)
         page.addLayout(row(self.team_results_button,1))
@@ -1640,7 +1739,7 @@ class EventWorkspaceDialog(SettingsWindow):
         path,_=QFileDialog.getSaveFileName(self,'导出榜单图片',str(self.export_dir()/(safe_name(self.model.event['name'])+'-'+self.report_mode.currentData()+'.png')),'PNG (*.png)')
         if path:self.run(lambda:reports.export_png(reports.report(self.model.state,self.model.event,self.report_mode.currentData()),path),'完整榜单图片已导出')
     def output_window(self):
-        if not getattr(self,'output',None):self.output=ReportOutputWindow(self.main)
+        if not getattr(self,'output',None):self.output=ReportOutputWindow(self)
         return self.output
     def show_report(self):
         self.refresh_reports()
@@ -1839,7 +1938,4 @@ class EventWorkspaceDialog(SettingsWindow):
             self.refresh_team_sidebar_preview()
             if not self._saving_all and 'general' not in self.dirty_sections():self.load_general();self.mark_saved('general')
             self.refresh_reports()
-    def closeEvent(self,event):
-        super().closeEvent(event)
-        if event.isAccepted() and getattr(self,'report_preview',None):self.report_preview.close()
 

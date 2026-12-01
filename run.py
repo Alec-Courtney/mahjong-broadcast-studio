@@ -8,8 +8,6 @@ from PySide6.QtGui import QFont,QFontDatabase,QIcon
 from PySide6.QtCore import QLocale,QTranslator,QLibraryInfo
 from model import Model
 from model import ROOT,APP_DIR
-from overlays import OverlayManager
-from console import Console
 import artwork
 
 def create_model(data_dir=None, ui_only=False):
@@ -26,6 +24,55 @@ def create_model(data_dir=None, ui_only=False):
   from event_store import EventStore
   EventStore(model,root=library_root)
  return model
+
+
+class StudioWindows:
+ """The event workbench can run on its own until the operator opens the desk."""
+ def __init__(self,model):
+  from i18n import LanguageController
+  self.model=model
+  self.console=None
+  self.workbench=None
+  self.music_cache=None
+  self.sync_language()
+  self.language=LanguageController(QApplication.instance())
+  model.display_changed.connect(self.sync_language)
+
+ def sync_language(self):
+  from i18n import set_language
+  set_language(self.model.settings.get('language','zh_CN'))
+
+ def start(self):
+  if self.model.ui_only or self.model.settings.get('startup_page')=='console':
+   return self.open_desk()
+  from event_workspace import EventWorkspaceDialog
+  self.workbench=EventWorkspaceDialog(model=self.model,open_desk=self.open_desk)
+  self.language.track(self.workbench)
+  self.workbench.show()
+  return self.workbench
+
+ def open_desk(self,*,settings=False):
+  if self.console is None:
+   from console import Console
+   from music_preload import MusicPreloader
+   from overlays import OverlayManager
+   self.console=Console(self.model,OverlayManager(self.model),language_controller=self.language)
+   self.music_cache=MusicPreloader(self.model)
+   if self.workbench is not None:
+    self.console.event_workspace=self.workbench
+    self.workbench.attach_console(self.console)
+  self.console.show()
+  if settings:
+   self.console.open_event_settings('presentation')
+  else:
+   if self.workbench is not None:self.workbench.hide()
+   self.console.raise_()
+   self.console.activateWindow()
+  return self.console
+
+ def close(self):
+  if self.music_cache is not None:self.music_cache.close()
+  self.language.dispose()
 
 def main():
  import argparse
@@ -54,14 +101,14 @@ def main():
  if model.event_store and options.data_dir is None:
   try:model.event_store.ensure_builtin_demo()
   except (OSError,ValueError) as error:demo_error='无法添加内置演示赛事。'+str(error)
- manager=OverlayManager(model);console=Console(model,manager);console.show()
- from music_preload import MusicPreloader
- music_cache=MusicPreloader(model)
- if demo_error:console.error(demo_error)
+ windows=StudioWindows(model)
+ first=windows.start()
+ if demo_error:first.status.setText(demo_error)
  result=app.exec()
- music_cache.close()
- # Finish interrupted camera or recognition calls while Qt is still alive.
- from recognition_source_editor import wait_for_drained_workers
- wait_for_drained_workers()
+ windows.close()
+ if windows.console is not None:
+  # Finish interrupted camera or recognition calls while Qt is still alive.
+  from recognition_source_editor import wait_for_drained_workers
+  wait_for_drained_workers()
  return result
 if __name__=='__main__':sys.exit(main())

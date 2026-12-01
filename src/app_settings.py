@@ -9,6 +9,7 @@ def default_settings():
         'player_card_style': default_card_style('mleague'),
         'saikouisen_card_style': default_card_style('saikouisen'),
         'console_theme': 'dark',
+        'startup_page': 'events',
         'console_font_size': 14,
         'settings_font_size': 14,
         'console_dock_animations': False,

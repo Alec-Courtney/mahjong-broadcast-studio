@@ -128,9 +128,44 @@ class EventTests(unittest.TestCase):
         roster=copy.deepcopy(self.model.state['broadcast']['roster']);roster[0].update(games=10,base_points=100);self.model.set_roster(roster)
         rows=reports.individual_rows(self.model.state,self.model.event);entry=next(r for r in rows if r['id']==roster[0]['id'])
         self.assertIsNone(entry['first']);self.assertIsNone(entry['average_rank']);self.assertIsNone(entry['top_rate'])
+        self.assertIsNone(entry['raw_points'])
         self.record();entry=next(r for r in reports.individual_rows(self.model.state,self.model.event) if r['id']==roster[0]['id'])
         self.assertEqual(entry['played'],11);self.assertEqual(entry['known_games'],1);self.assertEqual(entry['top_rate'],1)
+        self.assertEqual(entry['raw_points'], 15.0)
         self.assertTrue(any('已知顺位 1' in line for line in reports.report(self.model.state,self.model.event)['notes']))
+    def test_raw_points_use_each_confirmed_match_opening_points(self):
+        first = self.record()
+        self.model.configure_broadcast({'start_points': 30000, 'return_points': 35000})
+        self.record((35800, 30000, 20000, 24200))
+        self.record((38000, 30000, 22000, 30000), match_id=first['id'])
+
+        data = reports.report(self.model.state, self.model.event)
+        self.assertIn('raw_points', data['columns'])
+        self.assertNotIn('raw_points', reports.default_columns('team_league', 'team'))
+        winner = next(row for row in data['rows'] if row['id'] == first['results'][0]['id'])
+        self.assertEqual(winner['raw_points'], 18.8)
+        self.assertNotEqual(winner['points'], winner['raw_points'])
+
+        target = self.root / 'raw-points.xlsx'
+        reports.export_xlsx(self.model.state, self.model.event, target)
+        row_number = data['rows'].index(winner) + 5
+        col_number = data['columns'].index('raw_points') + 1
+        with zipfile.ZipFile(target) as archive:
+            sheet = ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
+            cell = sheet.findall(f'.//s:row[@r="{row_number}"]/s:c', NS)[col_number - 1]
+            self.assertEqual(cell.find('s:v', NS).text, '18.8')
+
+    def test_raw_points_distinguish_opening_scores_from_partial_recordings(self):
+        record = self.record((25000, 30000, 40000, 25000))
+        state = self.model.state
+        archive = dict(record, initial_scores=[25000, 25000, 35000, 25000])
+        broadcast = dict(state['broadcast'], matches=[archive])
+        for partial, expected in ((False, 5.0), (True, 15.0)):
+            with self.subTest(partial=partial):
+                archive['partial'] = partial
+                rows = reports.individual_rows(dict(state, broadcast=broadcast), self.model.event)
+                winner = next(row for row in rows if row['id'] == record['seats'][2])
+                self.assertEqual(winner['raw_points'], expected)
     def test_team_games_deduplicate_within_table_and_match_sidebar_totals(self):
         self.store.create('团队积分测试','team_league',True);self.store.update(planned_games=12,qualification_count=1)
         roster=copy.deepcopy(self.model.state['broadcast']['roster'])

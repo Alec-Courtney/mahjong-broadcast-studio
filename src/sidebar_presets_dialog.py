@@ -7,7 +7,7 @@ from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (QCheckBox,QDialog,QFormLayout,QHBoxLayout,QInputDialog,QLabel,QLineEdit,QListWidget,QListWidgetItem,QPushButton,QSizePolicy,QStyle,QStyleOptionButton,QStylePainter,QVBoxLayout,QWidget)
 from desk_theme import apply_theme,status as set_status_style
 from sidebar_presets import sidebar_presets,make_current_preset,preset_available
-from ui_widgets import button,choice,integer,row,selected
+from ui_widgets import button,choice,integer,row,selected,size_dialog
 
 
 class WrappingPresetButton(QPushButton):
@@ -45,7 +45,7 @@ from settings_window import SettingsWindow, saves_section
 class SidebarPresetsDialog(SettingsWindow):
     def __init__(self,main):
         super().__init__(main);self.main=main;self.model=main.model;self.manager=main.manager;self.entries=[];self.position=None
-        self.setWindowTitle('侧栏快捷展示');self.resize(840,610);self.setMinimumSize(730,560)
+        self.setWindowTitle('侧栏快捷展示');size_dialog(self,1050,760,minimum=(730,500))
         root=QVBoxLayout(self);body=QHBoxLayout();root.addLayout(body,1)
         left=QVBoxLayout();self.list=QListWidget();self.list.setProperty('i18nLiteral',True);self.list.setMinimumWidth(215);self.list.setMaximumWidth(270);self.list.setWordWrap(True);left.addWidget(self.list,1)
         left.addLayout(row(button('上移',lambda:self.move_selected(-1)),button('下移',lambda:self.move_selected(1)),button('删除',self.delete_selected)))

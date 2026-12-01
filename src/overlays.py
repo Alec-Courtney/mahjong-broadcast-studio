@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt,QPoint,QTimer,QRectF,QSize,QSignalBlocker
 from PySide6.QtGui import QPainter,QPen,QColor,QPicture,QImage,QCursor
 from PySide6.QtWidgets import QWidget,QApplication
 from PySide6.QtSvg import QSvgGenerator
-from artwork import Artwork,Animation,SIZES,ease,ROUND_HEADER
+from artwork import Artwork,Animation,SIZES,ease,ROUND_HEADER,hud_title
 from broadcast_artwork import EXTRA_SIZES,draw_extension
 from i18n import tr,set_language
 from tournament import final_settlement_summary
@@ -23,6 +23,7 @@ WINDOW_LABELS={'fullscreen':'全屏节目','players':'四家选手','opening':'�
                'table_scores':'上方四人积分','commentary':'术语解释','standings':'赛事排名','statistics':'技术统计','chart':'赛后走势','corner_header':'右上角赛事标识','riichi_effect':'立直特效'}
 FULLSCREEN_PARTS=('opening','postmatch','chart','statistics','four_conditions','riichi_effect')
 FULLSCREEN_PANELS=('chart','statistics','four_conditions')
+DEFAULT_LIVE_VISIBILITY = dict.fromkeys(('round','yaku','players',*(f'player{i}' for i in range(4))),True)
 
 class _RiichiDisplayModel:
  """Live artwork sees only completed declarations; the model stays immediate."""
@@ -402,17 +403,19 @@ class OverlayManager:
   if not self.closing and self.model.state.get('phase')=='playing':self.set_stage('players_demo_in')
  def _postmatch_changed(self):
   if not self.closing:self.on_display()
+ def has_enabled_overlays(self):
+  return any(self.enabled.get(key,key not in EXTRA_SIZES) for key in self.windows if key!='riichi_effect')
  def recover_empty_visibility(self,explicit=False):
   """Recover an empty saved scene; keep deliberate clean/hidden sessions intact."""
   if not explicit and (not self.model.settings.get('show_overlays',True) or self.model.settings.get('broadcast_scene')=='clean'):return False
-  if any(self.enabled.get(key,key not in EXTRA_SIZES) for key in self.windows if key!='riichi_effect'):return False
-  for key in ('round','yaku',*[f'player{i}' for i in range(4)]):self.enabled[key]=True
+  if self.has_enabled_overlays():return False
+  self.enabled.update(DEFAULT_LIVE_VISIBILITY)
   self.model.settings.update(visible=self.enabled.copy(),broadcast_scene='table')
   return True
  def set_overlays_visible(self,visible):
   enabled=self.enabled.copy();patch={'show_overlays':bool(visible)}
-  if visible and not any(enabled.get(key,key not in EXTRA_SIZES) for key in self.windows if key!='riichi_effect'):
-   for key in ('round','yaku',*[f'player{i}' for i in range(4)]):enabled[key]=True
+  if visible and not self.has_enabled_overlays():
+   enabled.update(DEFAULT_LIVE_VISIBILITY)
    patch.update(visible=enabled.copy(),broadcast_scene='table')
   self._save_display_settings(**patch);self.enabled=enabled
   self.on_display();self.model.display_changed.emit()
@@ -568,7 +571,7 @@ class OverlayManager:
    from qualification_presentation import qualification_panel_size
    return (400,650) if self.settlement_window()=='qualification' else qualification_panel_size(self.model)
   size=(SIZES['round'][0]+SIZES['dora'][0],SIZES['round'][1]) if kind=='round' else EXTRA_SIZES[kind] if kind in EXTRA_SIZES else SIZES[kind]
-  if kind in ('round','dora') and not self.model.state.get('broadcast',{}).get('config',{}).get('show_match_title',True):return size[0],size[1]-ROUND_HEADER
+  if kind in ('round','dora') and not hud_title(self.model.state):return size[0],size[1]-ROUND_HEADER
   return size
  def standings_layout(self):
   """Four real card slots mapped to the canonical ranking canvas."""
@@ -920,7 +923,7 @@ class OverlayManager:
     else:p.drawPicture(0,0,picture)
   else:
    p.save();p.setClipRect(QRectF(0,0,*self.base_size(kind)))
-   if kind in ('round','dora') and not self.model.state.get('broadcast',{}).get('config',{}).get('show_match_title',True):p.translate(0,-ROUND_HEADER)
+   if kind in ('round','dora') and not hud_title(self.model.state):p.translate(0,-ROUND_HEADER)
    art=Artwork(self.model,Animation()) if static else self.art;art.draw(p,kind,index,show_dora=self.dora_visible())
    if kind=='round' and self.dora_visible():
     p.translate(SIZES['round'][0],0);art.draw(p,'dora')
@@ -1038,7 +1041,7 @@ class OverlayManager:
    w.apply_topmost(self.model.settings.get('topmost',False));x,y,ww,hh=self.model.settings['windows'].get(key,defaults[key])
    min_width,min_height=(1,1) if key=='commentary' else (120,30)
    ww=max(min_width,min(4000,ww));hh=max(min_height,min(3000,hh))
-   if key=='corner_header':hh=round(ww*w.base[1]/w.base[0])
+   if key in ('round','corner_header'):hh=round(ww*w.base[1]/w.base[0])
    if key not in player_keys and key in self.model.settings['windows'] and not any(s.availableGeometry().intersects(QRectF(x,y,ww,hh).toRect()) for s in QApplication.screens()):
     x,y=defaults[key][:2]
    w.setGeometry(round(x),round(y),round(ww),round(hh))
@@ -1283,10 +1286,9 @@ class OverlayManager:
   self._clear_settlement();self.extension_cache.clear();self.set_stage('table')
   now=time.monotonic();previous=self._final_card_change
   if old!=mode:
-   if self.model.settings.get('theme')=='mleague':
-    from final_points_motion import FinalPointsChange
-    self._final_card_change=FinalPointsChange(self.art,old,mode,now,self.speed,previous)
-   else:self._final_card_change=None
+   from final_points_motion import FinalPointsChange
+   self._final_card_change=FinalPointsChange(self.art,old,mode,now,self.speed,previous)
+   self.timer.start()
   self.on_display();self.model.display_changed.emit()
   return True
  def _paint_final_card_change(self,p,index):
@@ -1452,12 +1454,14 @@ class OverlayManager:
   elif kind=='event_settings':
    self.restore_geometry()
   self.art.update(display_before,display_after)
-  if kind in ('ron','tsumo'):
+  if kind in ('ron','tsumo','draw'):
    self.model.settings['final_cards_visible']=False
-   self._riichi_payment_active=False;self.final_pt_deadline=None;self._auto_final_pending=False;self.stage='table';self.pending_win=True;self.pending_next=True;self.model.settings['show_yaku']=True;self.animation.begin(before,after,self.speed,self.model.settings.get('riichi_payment_mode','immediate'),theme=self.model.settings.get('theme','mleague'));self.timer.start()
-  elif kind=='draw':
-   self.model.settings['final_cards_visible']=False
-   self._riichi_payment_active=False;self.final_pt_deadline=None;self._auto_final_pending=False;self.stage='table';self.pending_win=False;self.pending_next=True;self.animation.begin(before,after,self.speed,self.model.settings.get('riichi_payment_mode','immediate'),theme=self.model.settings.get('theme','mleague'));self.timer.start()
+   self._riichi_payment_active=False;self.final_pt_deadline=None;self._auto_final_pending=False;self.stage='table'
+   self.pending_win=kind!='draw';self.pending_next=True
+   if self.pending_win:self.model.settings['show_yaku']=True
+   self.animation.begin(before,after,self.speed,self.model.settings.get('riichi_payment_mode','immediate'),
+                        theme=self.model.settings.get('theme','mleague'),presentation_before=display_before)
+   self.timer.start()
   elif kind=='riichi' and any(display_score(display_after,i,self.model.settings.get('riichi_payment_mode'))!=display_score(display_before,i,self.model.settings.get('riichi_payment_mode')) for i in range(4)):
    self.animation.begin(display_before,display_after,self.speed,self.model.settings.get('riichi_payment_mode','immediate'),preserve_other_tracks=True,theme=self.model.settings.get('theme','mleague'));self._riichi_payment_active=had_riichi_holds;self.timer.start()
   elif kind in ('clear','restore','next_hand','start_match','new_match','import','hand_correction'):
@@ -1662,7 +1666,7 @@ class OverlayManager:
   """Render moving frames; sleep through their holds and wake at the next orbit."""
   self.status_frame_timer.stop()
   moving=False;delays=[]
-  if not self.closing and self.model.settings.get('theme')=='mleague' and self.model.state.get('phase')!='finished':
+  if not self.closing and self.model.settings.get('theme')=='mleague' and self.model.state.get('phase')=='playing':
    for i,player in enumerate(self.riichi_display_state()['players']):
     if status_mode(player) and self.content_visible('player'+str(i)):
      _,active,delay=frame_phase(self.art.frame_start.get(i,self.art.created_at),now,self.speed)
@@ -1812,7 +1816,7 @@ class OverlayManager:
   if key in EXTRA_SIZES:return self.set_extension_visible(key,value)
   enabled=self.enabled.copy();enabled[key]=value;self._save_display_settings(visible=enabled.copy());self.enabled=enabled
   self.on_display();self.model.display_changed.emit()
- def apply_scene(self,name):
+ def apply_scene(self,name,*,resume_output=False):
   scenes={'table':{'round','dora','yaku','table_scores',*[f'player{i}' for i in range(4)]},
           'qualification':{'round','dora','table_scores','qualification',*[f'player{i}' for i in range(4)]},
           'review':{'chart'},'clean':set()}
@@ -1823,7 +1827,10 @@ class OverlayManager:
   enabled=self.enabled.copy();enabled.update({key:key in scenes[name] for key in self.windows})
   enabled['players']=any(enabled.get(f'player{i}',False) for i in range(4))
   opacities={key:self.extension_opacity(key) for key in self.windows if key in EXTRA_SIZES}
-  self._save_display_settings(broadcast_scene=name,visible=enabled.copy())
+  patch=dict(broadcast_scene=name,visible=enabled.copy())
+  if resume_output and name!='clean' and self.model.settings.get('broadcast_scene')=='clean':
+   patch['show_overlays']=True
+  self._save_display_settings(**patch)
   if self.postmatch.active or self.postmatch.preparing:self.postmatch.stop()
   if self._opening_active():self.opening.stop()
   for key in self.windows:

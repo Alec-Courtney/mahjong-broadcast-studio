@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 from event_teams import is_rgb_color
 from ranking_schema import (COLUMNS, PERSONAL, TEAM, ML_TECH, TECH, default_columns,
     preset_columns, allowed_columns, columns, validate_columns, validate_headers, validate_baseline)
-from ranking_order import ScoreTimeline, team_identity as team_id
+from ranking_order import ScoreTimeline, match_seats, team_identity as team_id
 
 REPORT_PAGE_SIZE = 36
 
@@ -24,6 +24,17 @@ def confirmed_matches(state):
         if item.get('committed') and (item['id'] != state['id'] or state['phase'] == 'finished'):
             matches[item['id']] = item
     return list(matches.values())
+
+
+def newest_confirmed_matches(state):
+    from event_results import recorded_datetime
+
+    def by_time(match):
+        recorded = recorded_datetime(match)
+        return (recorded is not None, recorded.timestamp() if recorded else 0)
+
+    # For equal or missing timestamps the most recently appended record comes first.
+    return sorted(reversed(confirmed_matches(state)), key=by_time, reverse=True)
 
 
 def row_team_color(row):
@@ -94,6 +105,16 @@ def apply_plan(row, event, mode):
     row['games'] = f"{row['played']}/{planned or '—'}" if mode == 'team' else row['played']
 
 
+def recorded_opening_scores(match):
+    """A partial recording can begin after the opening of the half-game."""
+    scores = match.get('initial_scores')
+    if match.get('partial') or not isinstance(scores, list) or len(scores) != 4:
+        return {}
+    initial_players = match.get('initial_players')
+    seats = [player['id'] for player in initial_players] if initial_players else match_seats(match)
+    return dict(zip(seats, scores)) if len(seats) == len(scores) else {}
+
+
 def individual_rows(state, event):
     rows = {}
     teams = state['broadcast'].get('teams', {})
@@ -104,19 +125,29 @@ def individual_rows(state, event):
         rows[player['id']] = dict(id=player['id'], name=player['name'], team=team.get('name', player.get('team', '')),
             team_id=team_id(player), color=team.get('color', player.get('color', '#377e72')), hidden=player.get('hidden', False),
             points=float(player.get('base_points', 0)), played=player.get('games', 0),
-            counts=counts, max_score=baseline.get('max_score'), status=player.get('status', 'active'))
+            counts=counts, max_score=baseline.get('max_score'), status=player.get('status', 'active'),
+            raw_points=None)
     ledger = ScoreTimeline(rows.values())
     for match in confirmed_matches(state):
         ledger.record(match)
+        config = match.get('config')
+        start_points = config.get('start_points') if isinstance(config, dict) else None
+        opening_scores = recorded_opening_scores(match)
         for result in match['results']:
             if result['id'] not in rows:continue
             row = rows[result['id']]; row['played'] += 1
             row['counts'][result['rank'] - 1] += 1
-            if isinstance(result.get('score'), (int, float)):
-                row['max_score'] = result['score'] if row['max_score'] is None else max(row['max_score'], result['score'])
+            score = result.get('score')
+            if type(score) in (int, float) and math.isfinite(score):
+                row['max_score'] = score if row['max_score'] is None else max(row['max_score'], score)
+                opening = opening_scores.get(result['id'], start_points)
+                if type(opening) in (int, float) and math.isfinite(opening):
+                    row['raw_points'] = (row['raw_points'] or 0) + score - opening
     technical=technical_rows(state)
     for row in rows.values():
         row.update(technical[row['id']])
+        if row['raw_points'] is not None:
+            row['raw_points'] = round(row['raw_points'] / 1000, 4)
         if not row['detail_hands']:
             for key in ('tsumo_count','ron_count','draw_count'):row[key]=None
         if not row['hands'] and row['played']:
@@ -220,14 +251,16 @@ def team_rows(state, event):
 def report(state, event, mode='individual'):
     if mode == 'team' and event.get('kind') != 'team_league':raise ValueError('个人赛事只有个人积分榜')
     rows = team_rows(state, event) if mode == 'team' else individual_rows(state, event)
+    report_columns = columns(event, mode)
+    raw_points_notes = ['素点按已确认半庄累计，每场为（最终持点 − 该场起始持点）÷ 1000，不含顺位分、头名奖励和积分判罚。缺少起始或最终持点的场次不计。'] if 'raw_points' in report_columns else []
     technical_notes=[]
-    if mode!='team' and any(k in TECH for k in columns(event,mode)):
+    if mode!='team' and any(k in TECH for k in report_columns):
         technical_notes=['技术比率仅按已确认半庄的已知结算局及可靠历史基数；暗杠不计副露，平均打点含本场、不含供托。',
             '扩展交叉指标只按逐局明细统计；只补录最终持点的半庄没有逐局技术数据。']
         technical_notes += [f"技术统计覆盖：{r['name']}，已知 {r['hands'] or 0} 局；有逐局明细 {r['technical_matches']}/{r['played']} 场。" for r in rows if r['technical_matches']<r['played']]
     return dict(title=event['name'] + (' · 团队积分榜' if mode == 'team' else ' · 个人积分榜'),
-        mode=mode, columns=columns(event, mode), rows=rows, event=copy.deepcopy(event),
-        notes=['仅统计已确认的半庄，积分已计入该半庄的生效判罚。',
+        mode=mode, columns=report_columns, rows=rows, event=copy.deepcopy(event),
+        notes=['仅统计已确认的半庄，积分已计入该半庄的生效判罚。'] + raw_points_notes + [
                'Top率=1位/已知顺位场次；连对率=(1位+2位)/已知顺位场次；避四率=1−4位/已知顺位场次。',
                '平均顺位和比率按已知顺位统计，历史缺失不补造；最高分为半庄最终持点。',
                '累计积分同分时，先达到者在前。同一半庄达到同分时按席位顺序。',

@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt,QSize,QSignalBlocker,QTimer,QEvent,Signal
 from PySide6.QtGui import QColor,QIcon,QPixmap,QImage,QPainter,QPainterPath,QPen,QValidator
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QLabel,QPushButton,QCheckBox,QComboBox,QSpinBox,QLineEdit,QVBoxLayout,QHBoxLayout,QBoxLayout,QGridLayout,QLayout,QGroupBox,QDialog,QDialogButtonBox,QFileDialog,QFrame,QSizePolicy,QMenu,QGraphicsOpacityEffect,QToolBar,QScrollArea,QStyle,QStyleOptionSpinBox,QStyleOptionComboBox)
-from mahjong_values import WINDS,TILES,YAKU,tile_name,normalize_waits,display_score,tile_sort_key
+from mahjong_values import WINDS,TILES,YAKU,tile_name,normalize_waits,deferred_sticks,display_pot,display_score,tile_sort_key
 from artwork import tile,fmt,WAIT_TILE_FACE_RECT
 from i18n import LANGUAGES,tr,set_language,localize_widgets,LanguageController
 
@@ -14,7 +14,7 @@ from typography import desk_length
 from docking import DockWorkspace, NavigationResizeHandle, PanelCollection
 from color_input import ColorInput
 from capture_surface import reference_width
-from ui_widgets import integer,decimal,quantity_control,WindowScaleSpinBox
+from ui_widgets import integer,decimal,quantity_control,size_dialog,WindowScaleSpinBox
 from desk_tiles import TILE_SIZE_KEYS,tile_scale
 from meld_preview import MeldPreviewWidget
 
@@ -196,7 +196,8 @@ from settings_window import SettingsWindow, form_values, guard_settings_input_wh
 
 class ProfilesDialog(SettingsWindow):
  def __init__(self,main):
-  super().__init__(main);self.main=main;self.setWindowTitle('选手');self.setMinimumWidth(820);layout=QVBoxLayout(self);grid=QGridLayout();self.fields=[]
+  super().__init__(main);self.main=main;self.setWindowTitle('选手');size_dialog(self,1160,540);layout=QVBoxLayout(self);self.fields=[]
+  scroll=QScrollArea();scroll.setWidgetResizable(True);body=QWidget();grid=QGridLayout(body);grid.setAlignment(Qt.AlignmentFlag.AlignTop);scroll.setWidget(body);layout.addWidget(scroll,1)
   for col,name in enumerate(['图片','姓名','点数','队伍','框色','队色']):grid.addWidget(QLabel(name),0,col)
   for i,p in enumerate(main.model.state['players']):
    pic=button('选择');pic.setFixedWidth(75);name=QLineEdit(p['name']);name.setMaxLength(30);score=PlayerScoreInput(display_score(main.model.state,i,main.model.settings.get('riichi_payment_mode')));team=QLineEdit(p.get('team',''));team.setMaxLength(30);frame=ColorInput(p['color'],alpha=False);teamc=ColorInput(p['team_color'],alpha=False)
@@ -211,7 +212,7 @@ class ProfilesDialog(SettingsWindow):
    for col,w in enumerate([pic,name,score,team,frame,teamc]):grid.addWidget(w,i+1,col)
    pic.clicked.connect(lambda _,j=i:self.pick_photo(j))
    pic.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu);pic.customContextMenuRequested.connect(lambda position,j=i:self.photo_menu(j,position));self.refresh_photo_icon(i)
-  layout.addLayout(grid);buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.button(QDialogButtonBox.StandardButton.Save).setText('保存');buttons.button(QDialogButtonBox.StandardButton.Cancel).setText('取消');buttons.accepted.connect(self.apply);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
+  buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.button(QDialogButtonBox.StandardButton.Save).setText('保存');buttons.button(QDialogButtonBox.StandardButton.Cancel).setText('取消');buttons.accepted.connect(self.apply);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
   buttons.button(QDialogButtonBox.StandardButton.Cancel).setText('关闭')
   self.track_settings('profiles',lambda:[form_values(f['name'],f['score'],f['team'],f['color'],f['team_color'],f['photo']) for f in self.fields],self.apply)
  def pick_color(self,i,key):
@@ -254,7 +255,7 @@ class ProfilesDialog(SettingsWindow):
 
 class PlayerLayoutDialog(SettingsWindow):
  def __init__(self,main):
-  super().__init__(main);self.main=main;self.setWindowTitle('四家布局');self.setMinimumWidth(540);v=QVBoxLayout(self)
+  super().__init__(main);self.main=main;self.setWindowTitle('四家布局');size_dialog(self,780,460);v=QVBoxLayout(self)
   x,y,width,gap=main.manager.player_group_geometry();self.x=spin(x,-20000,20000);self.y=spin(y,-20000,20000);self.width=WindowScaleSpinBox(width,reference_width(main.manager.windows['player0']),120,2400);self.gap=spin(gap,-100,1000)
   self.gap.setSuffix(' px');v.addLayout(row('整体 X',self.x,'整体 Y',self.y));v.addLayout(row('四家尺寸比例',self.width,'间距',self.gap))
   self.side_padding=decimal(0,15,1);self.side_padding.setValue(main.model.settings.get('player_side_padding',2.3));self.side_padding.setSuffix(' %')
@@ -283,7 +284,7 @@ class PlayerLayoutDialog(SettingsWindow):
 from settings_dialog import SettingsDialog as LayoutDialog
 
 class Console(QMainWindow):
- def __init__(self,model,manager):
+ def __init__(self,model,manager,*,language_controller=None):
   super().__init__()
   self.setProperty('liveDeskInputs',True);self.setProperty('deskScaleControls',True);guard_settings_input_wheel()
   self._closing=False
@@ -292,23 +293,37 @@ class Console(QMainWindow):
   screen=self.screen().availableGeometry()
   self.setMinimumSize(880,500)
   self.resize(min(1520,screen.width()-24),min(1050,screen.height()-40));apply_theme(self,model.settings)
-  set_language(model.settings.get('language','zh_CN'));self.language_controller=LanguageController(QApplication.instance());self.language_controller.track(self)
+  set_language(model.settings.get('language','zh_CN'));self.language_controller=language_controller or LanguageController(QApplication.instance());self.language_controller.track(self)
   self.lock=QCheckBox('锁定播出窗口');self.lock.setChecked(model.settings['locked'])
-  self.overlays=display_button('显示播出窗口');self.overlays.setChecked(model.settings['show_overlays'])
+  self.overlays=display_button('显示播出窗口')
   self.undo=button('',lambda:self.run(lambda:model.history('undo')));self.redo=button('',lambda:self.run(lambda:model.history('redo')))
   for control in (self.undo,self.redo):control.setIconSize(QSize(22,22));control.setMinimumWidth(36)
   self.language=combo(LANGUAGES);self.language.setProperty('i18nLiteral',True);self.language.setCurrentIndex(self.language.findData(model.settings.get('language','zh_CN')));self.language.currentIndexChanged.connect(self.change_language)
   self.event_label=QLabel();self.event_label.setProperty('i18nLiteral',True);self.event_label.setMaximumWidth(380)
   self.event_label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+  self.management_button=button('设置' if getattr(model,'ui_only',False) else '赛事与设置')
+  self.management_menu=QMenu(self.management_button);self.management_button.setMenu(self.management_menu)
+  self.management_actions={}
+  if not getattr(model,'ui_only',False):
+   for key,label,page in (('events','赛事管理',0),('event_settings','赛事设置',1),('matches','半庄管理',2),('reports','排名与结果',3)):
+    self.management_actions[key]=self.management_menu.addAction(label,lambda checked=False,index=page:self.open_event_workspace(index))
+   self.management_menu.addSeparator()
+  for key,label,callback in (('players','本桌选手资料',self.open_profiles),('logo','Logo 设置',self.open_corner_header),('presets','侧栏预设管理',self.open_sidebar_presets)):
+   self.management_actions[key]=self.management_menu.addAction(label,callback)
+  self.management_menu.addSeparator()
+  if not model.event_store:
+   self.management_menu.addAction('独立播出设置',lambda:self._open_settings_dialog(output=True))
+  self.management_actions['settings']=self.management_menu.addAction('系统设置',self.open_settings)
   self.shortcut_button=button('快捷键',lambda:self.shortcuts.open_dialog())
   self.workspace_menu_button=button('工作区');self.workspace_menu=QMenu(self.workspace_menu_button)
+  self.font_smaller_action=self.workspace_menu.addAction('缩小导播台',lambda:self.change_console_font_size(-1))
+  self.font_larger_action=self.workspace_menu.addAction('放大导播台',lambda:self.change_console_font_size(1))
+  self.workspace_menu.addSeparator()
   self.workspace_menu.addAction('重新载入当前工作区',self.reload_workspace);self.workspace_menu_button.setMenu(self.workspace_menu)
-  if not model.event_store:
-   self.workspace_menu.addAction('独立播出设置',lambda:self._open_settings_dialog(output=True))
   header=QWidget();header.setObjectName('consoleHeader');self.header_layout=QHBoxLayout(header)
   self.header_layout.addWidget(self.event_label,1)
   self.header_layout.addStretch(1)
-  for control in (self.shortcut_button,self.workspace_menu_button,self.overlays,self.undo,self.redo):
+  for control in (self.management_button,self.shortcut_button,self.workspace_menu_button,self.overlays,self.undo,self.redo):
    self.header_layout.addWidget(control)
   self.setMenuWidget(header)
   # These preferences remain available in Settings; the live header stays short.
@@ -384,35 +399,21 @@ class Console(QMainWindow):
   self.navigation_handle=NavigationResizeHandle(self.workspace,self.navigation_scroll,self.navigation,navigation_frame)
   frame_layout.addWidget(self.navigation_scroll);frame_layout.addWidget(self.navigation_handle)
   self.navigation.addWidget(navigation_frame)
-  self.navigation_buttons={}
-  entries=[('events','赛事库',lambda:self.open_event_workspace(0)),('event_settings','赛事设置',lambda:self.open_event_workspace(1)),('matches','半庄管理',lambda:self.open_event_workspace(2)),('reports','榜单与导出',lambda:self.open_event_workspace(3)),('commit','记录本场积分',self.confirm_event_match),('new_match','新半庄',self.new_event_match),('players','选手资料',self.open_profiles),('broadcast','播出控制',self.open_broadcast),('player_layout','四家布局',self.open_player_layout),('settings','系统设置',self.open_settings)]
-  for key,label,callback in entries:
-   control=button(label,callback);control.setMinimumWidth(100);control.setObjectName('navigationButton');self.navigation_buttons[key]=control
-   if key in ('settings','events','matches','reports','players'):navigation_layout.addWidget(control)
-   else:control.setParent(navigation_body);control.hide()
-  self.navigation_buttons['events'].setText('赛事管理')
-  self.navigation_buttons['reports'].setText('排名与结果')
-  self.navigation_buttons['players'].setText('本桌选手资料')
-  self.navigation_buttons['matches'].setToolTip('记录本半庄积分，或从当前赛事名册选择四席开始新半庄')
   if getattr(self.model,'ui_only',False):
-   for key in ('events','event_settings','matches','reports','commit'):self.navigation_buttons[key].hide()
-   self.navigation_buttons['new_match'].show();navigation_layout.addWidget(self.navigation_buttons['new_match'])
-  self.font_smaller_button=button('A−',lambda:self.change_console_font_size(-1));self.font_larger_button=button('A+',lambda:self.change_console_font_size(1))
-  navigation_layout.addLayout(row(self.font_smaller_button,self.font_larger_button))
+   self.new_match_button=button('新半庄',self.new_event_match);navigation_layout.addWidget(self.new_match_button)
   self.player_animation_button=button('选手动画');self.player_animation_menu=QMenu(self.player_animation_button)
   self.player_animation_menu.addAction('选手入场',lambda:self.run(lambda:self.manager.replay_players('entry')))
   self.player_animation_menu.addAction('退场后回场',lambda:self.run(lambda:self.manager.replay_players('cycle')))
   self.player_animation_menu.addAction('收支重播',lambda:self.run(self.manager.replay));self.player_animation_menu.addAction('跳过动画',lambda:self.run(self.manager.finish))
   self.player_animation_button.setMenu(self.player_animation_menu);navigation_layout.addWidget(self.player_animation_button)
   self.panel_menu=QMenu('组件与布局',self)
-  self.panel_button=button('组件与布局');self.panel_button.setObjectName('navigationButton');self.panel_button.setMenu(self.panel_menu);self.panel_button.setParent(navigation_body);self.panel_button.hide()
   self.presentation_group=QGroupBox('常用展示');self.presentation_layout=QVBoxLayout(self.presentation_group);self.presentation_layout.setContentsMargins(4,10,4,7);self.presentation_layout.setSpacing(6);navigation_layout.addWidget(self.presentation_group)
-  self.corner_group=QGroupBox('赛事标识');self.corner_layout=QVBoxLayout(self.corner_group);self.corner_layout.setContentsMargins(4,10,4,7);self.corner_layout.setSpacing(6);navigation_layout.addWidget(self.corner_group)
   self.sidebar_presets_group=QGroupBox('侧栏快捷展示');self.sidebar_presets_layout=QVBoxLayout(self.sidebar_presets_group);self.sidebar_presets_layout.setContentsMargins(4,10,4,7);self.sidebar_presets_layout.setSpacing(6);navigation_layout.addWidget(self.sidebar_presets_group)
+  self.corner_group=QGroupBox('赛事标识');self.corner_layout=QVBoxLayout(self.corner_group);self.corner_layout.setContentsMargins(4,10,4,7);self.corner_layout.setSpacing(6);navigation_layout.addWidget(self.corner_group)
   self.sidebar_close_button=button('关闭侧栏',lambda:self.run(self.manager.force_sidebar_exit));self.sidebar_close_button.setObjectName('navigationButton');self.sidebar_close_button.setToolTip('立即播放侧栏退场动画');self.sidebar_presets_layout.addWidget(self.sidebar_close_button)
   self.sidebar_preset_buttons_layout=QVBoxLayout();self.sidebar_preset_buttons_layout.setSpacing(6);self.sidebar_presets_layout.addLayout(self.sidebar_preset_buttons_layout)
   for group in (self.presentation_group,self.corner_group,self.sidebar_presets_group):group.setStyleSheet('QGroupBox{padding-left:4px;padding-right:4px;}');group.setMinimumWidth(0);group.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
-  self.sidebar_presets_manage_button=button('管理',self.open_sidebar_presets);self.sidebar_presets_manage_button.setParent(navigation_body);self.sidebar_presets_manage_button.hide();navigation_layout.addStretch(1);self._sidebar_presets_signature=None;self.refresh_sidebar_presets()
+  navigation_layout.addStretch(1);self._sidebar_presets_signature=None;self.refresh_sidebar_presets()
  def refresh_sidebar_presets(self):
   from sidebar_presets import sidebar_presets,preset_available
   from sidebar_presets_dialog import WrappingPresetButton
@@ -541,7 +542,7 @@ class Console(QMainWindow):
   for control in (self.programme_pause,self.programme_stop,self.programme_music):control.setProperty('compactButton',True);playback.addWidget(control)
   self.programme_scroll.setWidget(body);grid.addWidget(self.programme_scroll)
   self.quick_scene=combo([('对局','table'),('晋级战','qualification'),('赛后','review'),('净画面','clean')])
-  self.quick_scene.setToolTip('播出场景');self.quick_scene.setMaximumWidth(100);self.quick_scene.activated.connect(lambda _:self.run(lambda:self.manager.apply_scene(self.quick_scene.currentData())))
+  self.quick_scene.setToolTip('播出场景');self.quick_scene.setMaximumWidth(100);self.quick_scene.activated.connect(lambda _:self.run(lambda:self.manager.apply_scene(self.quick_scene.currentData(),resume_output=True)))
   self.quick_bottom=combo([('选手信息','players'),('个人积分','individual'),('队伍积分','team')]);self.quick_bottom.setToolTip('底部显示');self.quick_bottom.setMaximumWidth(118)
   self.quick_bottom.activated.connect(lambda _:self.run(lambda:self.manager.set_bottom_mode(self.quick_bottom.currentData())))
   self.presentation_layout.addWidget(self.quick_scene);self.presentation_layout.addWidget(self.quick_bottom)
@@ -552,7 +553,7 @@ class Console(QMainWindow):
   self.quick_corner=QCheckBox('显示');self.quick_corner.toggled.connect(lambda visible:self.run(lambda:self.manager.set_extension_visible('corner_header',visible)));self.corner_layout.addWidget(self.quick_corner)
   self.corner_bottom_text=QLineEdit();self.corner_bottom_text.setMaxLength(80);self.corner_bottom_text.setMinimumWidth(0);self.corner_bottom_text.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
   self.corner_layout.addWidget(QLabel('下段文字'));self.corner_layout.addWidget(self.corner_bottom_text)
-  self.corner_apply_button=button('应用文字',self.save_corner_text);self.corner_logo_button=button('Logo 设置',self.open_corner_header);self.corner_layout.addWidget(self.corner_apply_button);self.corner_layout.addWidget(self.corner_logo_button);self.refresh_corner_panel(force=True)
+  self.corner_apply_button=button('应用文字',self.save_corner_text);self.corner_layout.addWidget(self.corner_apply_button);self.refresh_corner_panel(force=True)
   self.presentation_layout.addWidget(self.show_melds)
   self.quick_postmatch_play=self.programme_buttons['ending']
   self.quick_postmatch_pause=self.programme_pause
@@ -1080,8 +1081,10 @@ class Console(QMainWindow):
   if player==self.selected:self.set_tile_target('hand')
  def field(self,key,value):
   if self.ready and value is not None:
-   self.run(lambda:self.model.field(key,value))
-   actual=self.model.state[key]
+   mode=self.model.settings.get('riichi_payment_mode')
+   ledger_value=value+deferred_sticks(self.model.state,mode) if key=='pot' else value
+   self.run(lambda:self.model.field(key,ledger_value))
+   actual=display_pot(self.model.state,mode) if key=='pot' else self.model.state[key]
    if actual!=value:
     control={'title':self.match_title,'roundIndex':self.round,'dealer':self.dealer,'honba':self.honba,'pot':self.pot}.get(key)
     if control is not None:
@@ -1390,8 +1393,10 @@ class Console(QMainWindow):
   event=self.model.event
   self.event_label.setText('独立导播 · 工作区自动保存' if getattr(self.model,'ui_only',False) else ('当前赛事：'+event['name']) if event else '当前会话 · 点击赛事库建立独立赛事')
   self.event_label.setToolTip(str(self.model.path))
-  for widget,key in ((self.lock,'locked'),(self.overlays,'show_overlays')):
-   blocker=QSignalBlocker(widget);widget.setChecked(self.model.settings[key]);del blocker
+  settings=self.model.settings
+  clean=settings.get('broadcast_scene')=='clean' and not self.manager.has_enabled_overlays()
+  for widget,checked in ((self.lock,settings['locked']),(self.overlays,settings['show_overlays'] and not clean)):
+   blocker=QSignalBlocker(widget);widget.setChecked(checked);del blocker
   blocker=QSignalBlocker(self.speed);self.speed.setCurrentIndex(self.speed.findData(self.model.settings.get('speed',1.)));del blocker
   b=QSignalBlocker(self.final_scores_hold);self.final_scores_hold.setValue(round(self.model.settings.get('final_scores_hold',4.)));del b
   b=QSignalBlocker(self.show_yaku);self.show_yaku.setChecked(self.model.settings['show_yaku']);del b
@@ -1399,11 +1404,12 @@ class Console(QMainWindow):
   for widget,key in ((self.show_melds,'show_melds'),):
    blocker=QSignalBlocker(widget);widget.setChecked(self.model.settings.get(key,True));del blocker
   if self.ready:
+   with QSignalBlocker(self.pot):
+    self.pot.setValue(display_pot(self.model.state,settings.get('riichi_payment_mode'))//1000)
    for i,(_,_,score,_,_) in enumerate(self.player_widgets):
     if not score.hasFocus():score.setValue(display_score(self.model.state,i,self.model.settings.get('riichi_payment_mode')))
   self.refresh_sidebar_presets();self.refresh_corner_panel();localize_widgets(self);self.refresh_quick_actions()
-  size=int(self.model.settings.get('console_font_size',14));self.font_smaller_button.setEnabled(size>9);self.font_larger_button.setEnabled(size<24)
-  self.font_smaller_button.setToolTip(tr('缩小导播台')+' · '+str(size)+' px');self.font_larger_button.setToolTip(tr('放大导播台')+' · '+str(size)+' px')
+  size=int(self.model.settings.get('console_font_size',14));self.font_smaller_action.setEnabled(size>9);self.font_larger_action.setEnabled(size<24)
   self.apply_typography()
   self.refresh_desk_tile_sizes()
   self.navigation_handle.fit_width()
@@ -1460,7 +1466,7 @@ class Console(QMainWindow):
    remove=button('删除',lambda _,j=i:self.run(lambda:self.model.remove_meld(self.selected,j)));line.addWidget(remove);self.meld_rows.addLayout(line)
  def refresh(self):
   if not self.ready:return
-  self.ready=False;s=self.model.state;playing=True;self.round.setCurrentIndex(s['roundIndex']);self.honba.setValue(s['honba']);self.pot.setValue(s['pot']//1000)
+  self.ready=False;s=self.model.state;playing=True;self.round.setCurrentIndex(s['roundIndex']);self.honba.setValue(s['honba']);self.pot.setValue(display_pot(s,self.model.settings.get('riichi_payment_mode'))//1000)
   self.match_title.setText(s.get('title',''))
   fill_players(self.dealer,self.model,s['dealer']);fill_players(self.winner,self.model,self.selected);self.wait_owner.setText(s['players'][self.selected]['name']);self.meld_owner.setText(s['players'][self.selected]['name'])
   loser=self.loser.currentIndex();fill_players(self.loser,self.model,loser if loser>=0 and loser!=self.selected else (self.selected+1)%4,self.selected)

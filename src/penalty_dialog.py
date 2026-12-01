@@ -10,7 +10,7 @@ from desk_theme import apply_theme
 from event_penalties import MAX_NOTE, MAX_PENALTY_PT, MAX_REASON, penalty_targets, penalty_totals
 from i18n import tr
 from ranking_order import match_seats
-from ui_widgets import button, choice, decimal, item, note, row, selected, table
+from ui_widgets import button, choice, decimal, item, note, row, selected, size_dialog, table
 
 
 class PenaltyEditorDialog(QDialog):
@@ -102,7 +102,7 @@ class MatchPenaltyDialog(QDialog):
         self.match = match
         self.setProperty('settingsWindow', True)
         self.setWindowTitle('半庄判罚记录')
-        self.resize(930, 430)
+        size_dialog(self,1180,660)
         layout = QVBoxLayout(self)
         self.summary = note('')
         self.summary.setTextFormat(Qt.TextFormat.PlainText)

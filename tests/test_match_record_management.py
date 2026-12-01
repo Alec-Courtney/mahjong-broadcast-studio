@@ -12,7 +12,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src')]
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QDateTime, QEvent, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from event_results import prepare_result, record_result, recorded_time
 from event_store import EventStore
@@ -374,10 +375,11 @@ class MatchRecordManagementTests(unittest.TestCase):
         try:
             self.assertEqual(dialog.table.rowCount(), 4)
             self.assertEqual(dialog.table.rowSpan(0, 0), 2)
+            self.assertEqual(dialog.selected_record()['id'],second['id'])
             for index,result in enumerate(first['results']):
-                self.assertEqual(dialog.table.item(index//2, 3+(index%2)*2).text(), result['name'])
-                self.assertEqual(dialog.table.item(index//2, 4+(index%2)*2).text(), f"{result['points']:+.1f}".replace('-', '−'))
-            self.assertEqual(dialog.table.item(0, 2).text(), recorded_time(first).replace(' ', '\n'))
+                self.assertEqual(dialog.table.item(2+index//2, 3+(index%2)*2).text(), result['name'])
+                self.assertEqual(dialog.table.item(2+index//2, 4+(index%2)*2).text(), f"{result['points']:+.1f}".replace('-', '−'))
+            self.assertEqual(dialog.table.item(0, 2).text(), recorded_time(second).replace(' ', '\n'))
             def edit_time(editor):
                 editor.save_button.click()
                 return editor.result()
@@ -385,13 +387,13 @@ class MatchRecordManagementTests(unittest.TestCase):
                 dialog.edit_time_button.click()
             self.assertIn('已保存', dialog.status.text())
             self.assertEqual(dialog.table.columnCount(), 7)
-            self.assertIn('−12.5 pt · 误和', dialog.table.item(3, 5).text())
-            self.assertIn('现场复核确认', dialog.table.item(3, 5).toolTip())
-            self.assertEqual(dialog.table.item(3, 6).text(), '−61.5')
-            self.assertNotIn('误和', dialog.table.item(2, 5).text())
-            dialog.table.setCurrentCell(3, 5)
+            self.assertIn('−12.5 pt · 误和', dialog.table.item(1, 5).text())
+            self.assertIn('现场复核确认', dialog.table.item(1, 5).toolTip())
+            self.assertEqual(dialog.table.item(1, 6).text(), '−61.5')
+            self.assertNotIn('误和', dialog.table.item(0, 5).text())
+            dialog.table.setCurrentCell(1, 5)
             self.assertEqual(dialog.selected_record()['id'], second['id'])
-            self.assertEqual({cell.row() for cell in dialog.table.selectedIndexes()}, {2, 3})
+            self.assertEqual({cell.row() for cell in dialog.table.selectedIndexes()}, {0, 1})
             with patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.No):
                 dialog.delete_button.click()
             self.assertEqual(len(reports.confirmed_matches(self.model.state)), 2)
@@ -443,6 +445,41 @@ class MatchRecordManagementTests(unittest.TestCase):
             owner.deleteLater()
             APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             APP.processEvents()
+
+
+    def test_time_cell_reorders_by_timestamp_and_player_cell_targets_the_correct_seat(self):
+        from event_workspace import ResultEntryDialog
+        older=self.manual(title='先录入')
+        newest=self.manual(title='后录入')
+        self.model.records.update_recorded_at(older['id'],LATER)
+        owner=QWidget();owner.model=self.model
+        work=EventWorkspaceDialog(owner);dialog=ResultsDialog(work)
+        try:
+            dialog.show();APP.processEvents()
+            self.assertEqual([r['id'] for r in dialog.matches],[older['id'],newest['id']])
+            def save_time(editor):
+                editor.time.setDateTime(QDateTime.fromSecsSinceEpoch(int(datetime.fromisoformat(TIME).timestamp())-3600))
+                editor.save_button.click()
+                return editor.result()
+            time_cell=dialog.table.item(0,2)
+            with patch.object(MatchRecordTimeDialog,'exec',new=save_time):
+                QTest.mouseClick(dialog.table.viewport(),Qt.MouseButton.LeftButton,
+                                 pos=dialog.table.visualItemRect(time_cell).center())
+            self.assertEqual([r['id'] for r in dialog.matches],[newest['id'],older['id']])
+            self.assertEqual(dialog.selected_record()['id'],older['id'])
+            target=dialog.table.item(3,5).data(Qt.ItemDataRole.UserRole+1)
+            visited=[]
+            def correct(editor):
+                control=next(score for seat,score in zip(editor.seats,editor.scores) if seat.currentData()==target)
+                self.assertIs(editor.focusWidget(),control)
+                visited.append(editor.record['id'])
+                return editor.result()
+            with patch.object(ResultEntryDialog,'exec',new=correct):
+                dialog.table.cellDoubleClicked.emit(3,5)
+            self.assertEqual(visited,[older['id']])
+        finally:
+            dialog.close();dialog.deleteLater();work.close();work.deleteLater();owner.deleteLater()
+            APP.sendPostedEvents(None,QEvent.Type.DeferredDelete)
 
 
 if __name__ == '__main__':

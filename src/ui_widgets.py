@@ -19,6 +19,18 @@ def button(label, callback):
     return widget
 
 
+def size_dialog(widget, width, height, *, minimum=None):
+    """Choose a comfortable opening size on the owner's monitor."""
+    owner = getattr(widget, '_settings_owner', None) or widget.parentWidget() or widget
+    area = owner.screen().availableGeometry()
+    widget.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+    available_width = max(1, area.width() - 32)
+    available_height = max(1, area.height() - 64)
+    if minimum:
+        widget.setMinimumSize(min(minimum[0], available_width), min(minimum[1], available_height))
+    widget.resize(min(width, available_width), min(height, available_height))
+
+
 def row(*widgets):
     layout = QHBoxLayout()
     for widget in widgets:

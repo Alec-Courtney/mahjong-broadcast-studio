@@ -85,7 +85,7 @@ class LiveConsoleAccessibilityTests(unittest.TestCase):
 
     def test_compact_zoom_reduces_controls_and_keeps_seat_actions_reachable(self):
         self.ui.resize(960, 540);settle(APP)
-        button = self.ui.navigation_buttons['settings']
+        button = self.ui.player_animation_button
         baseline = (button.height(), self.ui.honba.height(), self.ui.programme_scroll.height())
         self.model.setting('console_font_size', 11);settle(APP)
         self.assertEqual((self.ui.width(), self.ui.height()), (960, 540))

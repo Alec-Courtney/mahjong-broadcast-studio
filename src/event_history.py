@@ -7,7 +7,7 @@ from event_penalties import net_results
 from event_results import recorded_time
 from i18n import tr
 import ranking_reports as reports
-from ui_widgets import button, choice, item, note, row, table
+from ui_widgets import button, choice, item, note, row, size_dialog, table
 
 
 class EventHistoryDialog(QDialog):
@@ -17,11 +17,11 @@ class EventHistoryDialog(QDialog):
         self.model = workspace.model
         self.settings = workspace.model.settings
         self.event_metadata = event
-        self.matches = reports.confirmed_matches(state)[::-1]
+        self.matches = reports.newest_confirmed_matches(state)
         self.selection_mode = False
         self.setProperty('settingsWindow', True)
         self.setWindowTitle('历史赛事成绩')
-        self.resize(1120, 710)
+        size_dialog(self, 1440, 900)
         layout = QVBoxLayout(self)
         title = QLabel(event['name'])
         title.setObjectName('sectionTitle')
@@ -110,9 +110,11 @@ class EventHistoryDialog(QDialog):
         page = QWidget()
         layout = QVBoxLayout(page)
         split = QSplitter(Qt.Orientation.Horizontal)
-        self.match_table = table(['序号', '记录标题', '来源', '局数'])
+        self.match_table = table(['序号', '记录标题', '来源', '局数', '记录时间'])
+        self.match_table.setWordWrap(False)
         self.match_table.horizontalHeader().setStretchLastSection(False)
         self.match_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.match_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.match_table.setMinimumWidth(270)
         self.populate_matches()
         split.addWidget(self.match_table)
@@ -120,9 +122,9 @@ class EventHistoryDialog(QDialog):
         detail = QWidget()
         details = QVBoxLayout(detail)
         details.setContentsMargins(8, 0, 0, 0)
-        self.record_time = note('')
-        self.edit_time_button = button('修改记录时间', self.edit_record_time)
-        details.addLayout(row(self.record_time, 1, self.edit_time_button))
+        self.edit_time_button = button('', self.edit_record_time)
+        self.edit_time_button.setProperty('i18n_literal', True)
+        details.addLayout(row('记录时间', self.edit_time_button, 1))
         self.final_table = table(['名次', '选手', '队伍', '最终持点', '入账积分（pt）'])
         self.final_table.horizontalHeader().setStretchLastSection(False)
         self.final_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -135,14 +137,18 @@ class EventHistoryDialog(QDialog):
         details.addWidget(self.hand_note)
         self.hand_table = table([])
         self.hand_table.setProperty('i18n_literal', True)
+        self.hand_table.cellDoubleClicked.connect(lambda row,_column:self.show_hand_history(hand_row=row))
         details.addWidget(self.hand_table, 2)
         split.addWidget(detail)
         split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([450, 850])
         layout.addWidget(split, 1)
 
         self.match_table.currentCellChanged.connect(self.show_match)
-        self.match_table.cellDoubleClicked.connect(lambda *_:self.show_hand_history())
+        self.match_table.cellClicked.connect(self.click_match)
+        self.match_table.cellDoubleClicked.connect(self.open_match)
+        self.final_table.cellDoubleClicked.connect(self.open_result)
         if self.matches:
             self.match_table.selectRow(0)
         else:
@@ -157,16 +163,19 @@ class EventHistoryDialog(QDialog):
         for index, match in enumerate(self.matches):
             title = match.get('title') or tr('半庄')
             source = tr('补录') if match.get('source') == 'manual' else tr('导播台')
-            values = (len(self.matches) - index, title, source, len(match['hands']))
+            values = (len(self.matches) - index, title, source, len(match['hands']), recorded_time(match))
             for column, value in enumerate(values):
                 cell = item(value, editable=False)
                 if column == 1:
                     cell.setToolTip(title)
+                if column == 4:
+                    cell.setToolTip(value+'\n'+tr('点击修改记录时间') if self.is_current_event() else value)
                 if column == 0 and self.selection_mode:
                     cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     cell.setData(Qt.ItemDataRole.UserRole, match['id'])
                     cell.setCheckState(Qt.CheckState.Checked if match['id'] in checked else Qt.CheckState.Unchecked)
                 self.match_table.setItem(index, column, cell)
+        self.match_table.resizeRowsToContents()
 
     def reload_records(self, *_):
         if not self.is_current_event():
@@ -176,7 +185,7 @@ class EventHistoryDialog(QDialog):
         index = self.match_table.currentRow()
         identity = self.matches[index]['id'] if 0 <= index < len(self.matches) else None
         self.state = self.model.state
-        self.matches = reports.confirmed_matches(self.state)[::-1]
+        self.matches = reports.newest_confirmed_matches(self.state)
         index = next((i for i, match in enumerate(self.matches) if match['id'] == identity), 0)
         with QSignalBlocker(self.match_table):
             self.populate_matches(checked)
@@ -205,9 +214,9 @@ class EventHistoryDialog(QDialog):
         self.final_table.setRowCount(0)
         self.hand_table.setRowCount(0)
         self.final_table.setVisible(match is not None)
-        self.record_time.setText(tr('记录时间')+'：'+recorded_time(match) if match else '')
+        self.edit_time_button.setText(recorded_time(match) if match else '—')
         self.edit_time_button.setEnabled(match is not None and self.is_current_event())
-        self.edit_time_button.setToolTip('' if self.is_current_event() else tr('请先打开此赛事，再修改记录时间。'))
+        self.edit_time_button.setToolTip(tr('点击修改记录时间') if self.is_current_event() else tr('请先打开此赛事，再修改记录时间。'))
         self.penalties_button.setEnabled(bool(match and match.get('penalties')))
         self.hand_history_button.setEnabled(bool(match and match.get('hands')))
         self.hand_table.setVisible(bool(match and match['hands']))
@@ -222,7 +231,9 @@ class EventHistoryDialog(QDialog):
             values = (result['rank'], result.get('name') or result['id'], result.get('team') or '—',
                 f'{score:,}' if isinstance(score, (int, float)) else '—', reports.display('points', result['points']))
             for column, value in enumerate(values):
-                cell = item(value, editable=False)
+                cell = item(value, result['id'], editable=False)
+                if self.is_current_event() and column in (1, 3, 4):
+                    cell.setToolTip(tr('双击更正该选手的最终持点'))
                 if column in (0, 3, 4):
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.final_table.setItem(index, column, cell)
@@ -242,7 +253,7 @@ class EventHistoryDialog(QDialog):
         self.hand_table.setColumnCount(len(labels))
         self.hand_table.setHorizontalHeaderLabels(labels)
         self.hand_table.setRowCount(len(hands))
-        for index, hand in enumerate(hands):
+        for index, hand in enumerate(reversed(hands)):
             detail = self.hand_outcome(hand)
             from hand_history import hand_deltas
             scores = {player['id']: f'{after:,} ({delta:+,})'
@@ -251,11 +262,33 @@ class EventHistoryDialog(QDialog):
             for column, value in enumerate(values):
                 self.hand_table.setItem(index, column, item(value, editable=False))
 
-    def show_hand_history(self):
+    def click_match(self, row, column):
+        if column == 4 and self.is_current_event():
+            self.match_table.setCurrentCell(row, column)
+            self.edit_record_time()
+
+    def open_match(self, row, column):
+        if column == 4 or (self.selection_mode and column == 0):
+            return
+        if 0 <= row < len(self.matches):
+            match = self.matches[row]
+            if match.get('hands'):
+                self.show_hand_history()
+            elif self.is_current_event():
+                self.parentWidget().edit_result(match,parent=self)
+
+    def open_result(self, row, column):
+        current = self.match_table.currentRow()
+        if self.is_current_event() and 0 <= current < len(self.matches) and column in (1, 3, 4):
+            player = self.final_table.item(row, column).data(Qt.ItemDataRole.UserRole)
+            self.parentWidget().edit_result(self.matches[current], player, parent=self)
+
+    def show_hand_history(self, *, hand_row=None):
         from hand_history_panel import ArchivedHandHistoryDialog
         index=self.match_table.currentRow()
-        if not 0<=index<len(self.matches):return
+        if not 0<=index<len(self.matches) or not self.matches[index].get('hands'):return
         dialog=ArchivedHandHistoryDialog(self,self.matches[index],self.settings)
+        if hand_row is not None:dialog.ledger.history.selectRow(hand_row)
         try:dialog.exec()
         finally:dialog.deleteLater()
 

@@ -6,7 +6,7 @@ import tournament
 from PySide6.QtCore import Qt,QRectF,QPointF,QByteArray
 from PySide6.QtGui import QColor,QFont,QFontMetricsF,QPainter,QPainterPath,QPen,QPixmap,QImage,QTransform
 from app_paths import ROOT
-from mahjong_values import WINDS,TEAM_COLORS,display_score,payment_lines,normalize_waits,tile_sort_key
+from mahjong_values import WINDS,TEAM_COLORS,display_pot,display_score,payment_lines,normalize_waits,tile_sort_key
 from i18n import tr
 from PySide6.QtSvg import QSvgRenderer
 from typography import overlay_scope,overlay_font
@@ -21,7 +21,10 @@ from win_layout import CANVAS_SIZE as WIN_CANVAS_SIZE,SIDE_MARGIN as WIN_SIDE_MA
 FONT='Microsoft YaHei'
 ROUND_HEADER=34
 ROUND_WIDTH=384
+ROUND_FRAME_TOP=16
+ROUND_FRAME_STROKE=6
 HUD_HEIGHT=108+ROUND_HEADER
+HUD_DEFAULT_OPACITY=.65
 GAIN_COLOR='#00e450'
 LOSS_COLOR='#f51e28'
 TILE_FACE_RECT=QRectF(2.25,3.,20.5,30.)
@@ -30,6 +33,10 @@ DORA_SCALE=2.1
 DORA_STEP=64
 DORA_X=10
 DORA_Y=ROUND_HEADER+16
+
+def hud_title(state):
+ config=state.get('broadcast',{}).get('config',{})
+ return str(state.get('title') or '').strip() if config.get('show_match_title',True) else ''
 
 def color(s):return QColor(s)
 def rect(p,x,y,w,h,fill,stroke=None,width=1):
@@ -178,8 +185,8 @@ def paint_ml_card(p,name,team,accent,value,rank=None,x=None,y=133,width=None,set
  return _paint_card(p,ml_card_geometry(name,team,value,rank,x,y,width,settings,height=height),accent,suppress_numeric,identity_alpha)
 
 
-def paint_saikouisen_card(p,name,team,accent,value,rank=None,x=142,y=164,width=260,settings=None):
- return _paint_card(p,saikouisen_card_geometry(name,team,value,rank,x,y,width,settings),accent)
+def paint_saikouisen_card(p,name,team,accent,value,rank=None,x=142,y=164,width=260,settings=None,*,suppress_numeric=False):
+ return _paint_card(p,saikouisen_card_geometry(name,team,value,rank,x,y,width,settings),accent,suppress_numeric)
 
 
 def paint_card_label(p,value,spec,box,settings=None,right=False):
@@ -293,7 +300,7 @@ class Animation:
  def __init__(self):
   self.before=None;self.after=None;self.started=0.;self.speed=1.;self.active=False;self.start_scores=[];self.mode='immediate';self.lines=[]
   self._tracks={};self._empty_started=None;self._presentation=None;self.theme='mleague';self.timing=ML_PAYMENT_TIMING
- def begin(self,before,after,speed=1.,mode='immediate',*,preserve_other_tracks=False,theme='mleague'):
+ def begin(self,before,after,speed=1.,mode='immediate',*,preserve_other_tracks=False,theme='mleague',presentation_before=None):
   now=time.monotonic()
   current=[self.value(i,now) for i in range(4)] if self.active else [display_score(before,i,mode) for i in range(4)]
   self.set_speed(speed,now)
@@ -304,7 +311,9 @@ class Animation:
             if preserve_other_tracks and self.active and mode==self.mode and theme==self.theme and self.elapsed(now,index=i)<self.duration_ms}
   self.theme=theme;self.timing=LEGACY_PAYMENT_TIMING if theme=='saikouisen' else ML_PAYMENT_TIMING;self.duration_ms=self.timing.duration_ms
   result=after.get('lastResult') or {};settlement=after.get('phase') in ('result','finished') and result.get('kind') in ('ron','tsumo','draw')
-  self._presentation=dict(started=now,players=copy.deepcopy(before['players']),kind=result['kind'],winner=result.get('winner')) if settlement and theme=='mleague' else None
+  visible_before=before if presentation_before is None else presentation_before
+  self.pot_before=display_pot(visible_before,mode)
+  self._presentation=dict(started=now,players=copy.deepcopy(visible_before['players']),playing=visible_before['phase']=='playing') if settlement else None
   incoming=payment_lines(before,after,mode);lines=[(0,0)]*4;tracks={}
   for i,line in enumerate(incoming):
    target=display_score(after,i,mode)
@@ -343,7 +352,7 @@ class Animation:
   now=time.monotonic() if now is None else now
   elapsed=(now-self._presentation['started'])*1000*self.speed
   leave=ease(elapsed/160)
-  return dict(players=self._presentation['players'],accessory_alpha=1-leave,
+  return dict(players=self._presentation['players'],accessory_alpha=1-leave if self._presentation['playing'] else 0.,
               accessory_y=-12*leave,identity_alpha=1-ease((elapsed-160)/160))
  def payment_delay(self,index):
   return self._tracks.get(index,{}).get('entry_delay',0)
@@ -434,26 +443,39 @@ class Artwork:
  def _draw(self,p,kind,index=0,now=None,*,show_dora=True):
   now=now or time.monotonic();p.setRenderHint(QPainter.RenderHint.Antialiasing);p.setRenderHint(QPainter.RenderHint.TextAntialiasing);p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
   if kind=='player':self.player(p,index,now)
-  elif kind=='round':self.round(p,show_dora=show_dora)
+  elif kind=='round':self.round(p,now,show_dora=show_dora)
   elif kind=='dora':self.dora(p,now)
   elif kind=='yaku':self.yaku(p,now)
- def round(self,p,*,show_dora=True):
-  s=self.model.state;pot=self.animation.before['pot'] if self.animation.active and self.animation.elapsed()<self.animation.pot_update_ms else s['pot']
-  saikouisen=self.model.settings.get('theme')=='saikouisen'
-  if saikouisen:
-   dora_width=DORA_X+max(0,len(self.model.dora_tiles))*DORA_STEP+12 if self.model.dora_tiles else 0
-   rect(p,0,0,ROUND_WIDTH+dora_width,HUD_HEIGHT,'#a6000000')
+ def round(self,p,now=None,*,show_dora=True):
+  s=self.model.state
+  # The live HUD follows each released declaration. During settlement it holds
+  # the last displayed pot until the payment animation reaches its merge point.
+  if s['phase']!='playing' and self.animation.active and self.animation.elapsed(now)<self.animation.pot_update_ms:
+   pot=self.animation.pot_before
   else:
-   dora_count=len(self.model.dora_tiles) if show_dora else 0
-   dora_width=DORA_X+dora_count*DORA_STEP+12 if dora_count else 12
-   top=0 if s.get('broadcast',{}).get('config',{}).get('show_match_title',True) else ROUND_HEADER
-   p.save();p.setPen(Qt.PenStyle.NoPen);p.setBrush(color('#a6404040'))
-   p.drawRoundedRect(QRectF(0,top,ROUND_WIDTH+dora_width,HUD_HEIGHT-top),18,18);p.restore()
-  text(p,s.get('title',''),16,0,ROUND_WIDTH-32,30,20,literal=not s.get('id','').startswith('demo-'))
+   pot=display_pot(s,self.model.settings.get('riichi_payment_mode'))
+  saikouisen=self.model.settings.get('theme')=='saikouisen'
+  title=hud_title(s)
+  top=0 if title else ROUND_HEADER
+  dora_count=len(self.model.dora_tiles) if show_dora else 0
+  dora_width=DORA_X+dora_count*DORA_STEP+12 if dora_count else (0 if saikouisen else 12)
+  width=ROUND_WIDTH+dora_width
+  config=s.get('broadcast',{}).get('config',{})
+  background=color('#000000' if saikouisen else '#404040')
+  background.setAlphaF(config.get('hud_opacity',HUD_DEFAULT_OPACITY))
+  p.save();p.setPen(Qt.PenStyle.NoPen);p.setBrush(background)
+  bounds=QRectF(0,top,width,HUD_HEIGHT-top)
+  if saikouisen:
+   p.drawRect(bounds)
+  else:p.drawRoundedRect(bounds,18,18)
+  p.restore()
+  if title:
+   title_height=ROUND_HEADER+ROUND_FRAME_TOP-ROUND_FRAME_STROKE/2
+   text(p,title,16,0,ROUND_WIDTH-32,title_height,20,literal=not s.get('id','').startswith('demo-'))
   p.save();p.translate(0,ROUND_HEADER)
   if not saikouisen:
-   p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(color('#ffffff'),6))
-   p.drawRoundedRect(QRectF(19,16,190,72),13,13)
+   p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(color('#ffffff'),ROUND_FRAME_STROKE))
+   p.drawRoundedRect(QRectF(19,ROUND_FRAME_TOP,190,72),13,13)
   label='终局' if s['phase']=='finished' else WINDS[s['roundIndex']//4]+' '+str(s['roundIndex']%4+1)+' 局'
   text(p,label,20 if saikouisen else 27,13,196 if saikouisen else 174,78,56 if saikouisen else 49,
        align=Qt.AlignmentFlag.AlignCenter,bold=saikouisen)
@@ -472,7 +494,7 @@ class Artwork:
   """ML card: portrait riichi frame, dealer underline, fixed team score band."""
   if self.model.settings.get("theme")=="saikouisen":
    from legacy_player_artwork import draw_player
-   return draw_player(self,p,i,now)
+   return draw_player(self,p,i,now,suppress_numeric=suppress_numeric)
   state=self.model.state;player=state['players'][i];layout=PLAYER_LAYOUT
   finished=state['phase']=='finished'
   presentation=self.animation.presentation_frame(now)

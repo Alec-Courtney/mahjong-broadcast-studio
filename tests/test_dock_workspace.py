@@ -278,13 +278,12 @@ class DockWorkspaceTests(unittest.TestCase):
         self.ui.manager.save_sidebar_presets(presets)
         self.ui.quick_postmatch_status.setText('Playback preparation: ' + 'review_audio_' * 6 + '.wav')
         nav = self.ui.navigation_scroll
-        controls = [self.ui.navigation_buttons['settings'], self.ui.quick_scene,
+        controls = [self.ui.quick_scene,
                     self.ui.quick_bottom, self.ui.quick_table_scores,
                     self.ui.quick_conditions, self.ui.quick_corner, self.ui.show_melds,
-                    self.ui.font_smaller_button,
-                    self.ui.font_larger_button, self.ui.player_animation_button,
+                    self.ui.player_animation_button,
                     self.ui.corner_bottom_text,
-                    self.ui.corner_apply_button, self.ui.corner_logo_button,
+                    self.ui.corner_apply_button,
                     *self.ui.sidebar_preset_buttons.values()]
         self.assertTrue(self.ui.show_yaku.isHidden())
         self.assertFalse(self.ui.presentation_group.isAncestorOf(self.ui.show_yaku))

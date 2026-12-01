@@ -47,9 +47,15 @@ def paint_saikouisen_card(*args, **kwargs):
     from artwork import paint_saikouisen_card as paint
     return paint(*args, **kwargs)
 
-def draw_player(self, p, i, now):
-    from artwork import rect, text, color, fmt, tile, paint_status_badge, WAIT_TILE_FACE_RECT
-    from mahjong_values import display_score, normalize_waits, TEAM_COLORS
+def paint_pt_unit(p, status):
+    from artwork import text
+    text(p, 'pt', status.x()+13, status.y(), status.width()-26, status.height(),
+         23, align=Qt.AlignmentFlag.AlignRight, literal=True)
+
+
+def draw_player(self, p, i, now, *, suppress_numeric=False):
+    from artwork import color, fmt
+    from mahjong_values import display_score, TEAM_COLORS
     s = self.model.state
     d = s['players'][i]
     top = 164
@@ -62,7 +68,6 @@ def draw_player(self, p, i, now):
     points = final is not None and self.model.settings.get('final_points_mode', 'scores') == 'pt' and (not self.animation.active)
     frame = d.get('color', '#ffffff')
     team = d.get('team_color', TEAM_COLORS[i])
-    card_h = 104
     if not finished and i == s['dealer']:
         outline = QPainterPath();outline.addRoundedRect(QRectF(4, top-10, 406, 184), 8, 8)
         p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(color(frame), 3));p.drawPath(outline)
@@ -70,14 +75,30 @@ def draw_player(self, p, i, now):
     score = self.animation.value(i, now)
     score = display_score(s, i, self.model.settings.get('riichi_payment_mode')) if score is None else score
     value = f"{final['points']:+,.1f}".replace('-', '−') if points else fmt(score)
-    paint_saikouisen_card(p, d['name'], d.get('team', ''), team, value,
-                         final['rank'] if final else None, settings=self.model.settings)
+    card = paint_saikouisen_card(p, d['name'], d.get('team', ''), team, value,
+                         final['rank'] if final and not self.animation.active else None,
+                         settings=self.model.settings, suppress_numeric=suppress_numeric)
     status_y = top + 112
-    mode = '' if finished else 'riichi' if d['riichi'] else 'tenpai' if d.get('tenpai') else ''
-    if final:
-        if points:
-            text(p, 'pt', card_x + 13, status_y, card_w - 26, 53, 23, align=Qt.AlignmentFlag.AlignRight, literal=True)
-    elif not mode:
+    if points and not suppress_numeric:
+        paint_pt_unit(p, card['status'])
+    presentation = self.animation.presentation_frame(now)
+    if s['phase'] == 'playing' or (presentation and presentation['accessory_alpha'] > 0):
+        p.save()
+        if presentation:
+            d = presentation['players'][i]
+            p.setOpacity(p.opacity() * presentation['accessory_alpha'])
+            p.translate(0, presentation['accessory_y'])
+        draw_status(self, p, i, d, now, left, photo_w, card_x, card_w, status_y)
+        self.player_melds(p, d, i, now)
+        p.restore()
+    self.player_payments(p, i, now)
+
+
+def draw_status(self, p, i, d, now, left, photo_w, card_x, card_w, status_y):
+    from artwork import rect, text, tile, paint_status_badge, WAIT_TILE_FACE_RECT
+    from mahjong_values import normalize_waits
+    mode = 'riichi' if d['riichi'] else 'tenpai' if d.get('tenpai') else ''
+    if not mode:
         draw_start(p, self.model, d['id'], card_x, status_y, card_w)
     if mode:
         c = '#c00d1a' if mode == 'riichi' else '#df9700'
@@ -108,8 +129,6 @@ def draw_player(self, p, i, now):
             self.remaining_number(p, i, remaining, card_x + card_w - 39, status_y, now)
         paint_status_badge(p, '立直' if mode == 'riichi' else '听牌', left, status_y, c, photo_w)
         p.restore()
-    self.player_melds(p, d, i, now, finished)
-    self.player_payments(p, i, now)
 
 def draw_standing_photo(p, model, row, mode):
     import artwork

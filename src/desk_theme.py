@@ -3,15 +3,29 @@ from pathlib import Path
 import sys
 
 PALETTES = {
-    'dark': dict(bg='#151a21', panel='#1e2630', field='#252f3b', hover='#303e4e',
-                 text='#edf1f5', muted='#a1afbf', border='#3c4b5e', accent='#62b8e8',
-                 selected='#254a65', primary='#256b96', error='#ffaaa2', success='#95d7b2',
-                 draft='#223446', published='#21392e',
-                 scroll_track='#202a36', scroll_thumb='#b7c6d7',
-                 scroll_hover='#d6e1ed', scroll_pressed='#f2f6fb'),
+    'dark': dict(bg='#181a1c', panel='#232628', field='#303537', input='#1c1f21',
+                 alternate='#282b2d', hover='#3a4142', text='#eaece7', muted='#aeb5b1',
+                 disabled='#878f8c', divider='#363a3c', border='#4a5051', accent='#a3c9b2',
+                 selected='#374e42', selection_text='#dfefe4', selection_edge='#81b699',
+                 row_selected='#374e42', row_text='#dfefe4', row_edge='#81b699',
+                 primary='#a3c9b2', primary_text='#17261f', primary_hover='#b8dac6',
+                 choice='#44664f', choice_text='#eaf3e9', toggle='#2d3a33', toggle_edge='#657d6e',
+                 error='#f1a49e', success='#9ed2ac', pending='#e1bf85',
+                 draft='#373024', published='#26392f',
+                 riichi='#633c44', riichi_text='#ffe1df', riichi_edge='#cb858a',
+                 tenpai='#57472e', tenpai_text='#f7e4b6', tenpai_edge='#ba9c61',
+                 scroll_track='#252a2b', scroll_thumb='#77827d',
+                 scroll_hover='#94a29a', scroll_pressed='#a9c3b3'),
     'light': dict(bg='#edf1f6', panel='#ffffff', field='#f8fafc', hover='#e7eff8',
                   text='#1f3044', muted='#5f6e80', border='#b8c6d6', accent='#176ca5',
                   selected='#e2eef9', primary='#176ca5', error='#b02d3d', success='#286840',
+                  input='#f8fafc', alternate='#edf1f6', disabled='#5f6e80', divider='#b8c6d6',
+                  selection_text='#1f3044', selection_edge='#176ca5',
+                  row_selected='#176ca5', row_text='#ffffff', row_edge='#176ca5',
+                  primary_text='#ffffff', primary_hover='#125f94', choice='#176ca5', choice_text='#ffffff',
+                  toggle='#e2eef9', toggle_edge='#176ca5', pending='#176ca5',
+                  riichi='#b23241', riichi_text='#ffffff', riichi_edge='#db6876',
+                  tenpai='#916124', tenpai_text='#ffffff', tenpai_edge='#be975f',
                   draft='#edf5ff', published='#eaf5ee',
                   scroll_track='#e8eef5', scroll_thumb='#74879e',
                   scroll_hover='#61758d', scroll_pressed='#4c6179'),
@@ -43,27 +57,29 @@ def stylesheet(settings, *, control_font_height=None):
 
     controls = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1])) / 'resources' / 'controls'
     theme = 'light' if settings.get('console_theme') == 'light' else 'dark'
+    c['check_icon'] = (controls / 'checkbox-check.svg').as_posix()
     for symbol in ('plus', 'minus'):
         c['step_' + symbol] = (controls / f'step-{symbol}-{theme}.svg').as_posix()
         c['step_' + symbol + '_disabled'] = (controls / f'step-{symbol}-disabled.svg').as_posix()
     return '''
 QMainWindow,QDialog{background:%(bg)s;color:%(text)s}
-QWidget{color:%(text)s;font-family:"Microsoft YaHei","Noto Sans CJK SC","Noto Sans CJK JP";font-size:12px}
+QWidget{color:%(text)s;selection-background-color:%(row_selected)s;selection-color:%(row_text)s;font-family:"Microsoft YaHei","Noto Sans CJK SC","Noto Sans CJK JP";font-size:12px}
 QWidget#settingsPage,QWidget#settingsBody{background:%(bg)s}
-QWidget#consoleHeader{background:%(panel)s;border-bottom:1px solid %(border)s}
-QGroupBox{background:%(panel)s;border:1px solid %(border)s;border-radius:6px;margin-top:12px;padding:12px 9px 8px}
+QWidget#consoleHeader{background:%(panel)s;border-bottom:1px solid %(divider)s}
+QGroupBox{background:%(panel)s;border:1px solid %(divider)s;border-radius:6px;margin-top:12px;padding:12px 9px 8px}
 QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 5px;color:%(muted)s}
 QGroupBox[tileTarget="true"]{border:2px solid %(accent)s}
 QGroupBox[panelBody="true"]{margin-top:0;padding:%(panel_padding)dpx;border-radius:4px}
 QGroupBox#doraPanel[panelBody="true"]{padding-top:0;padding-bottom:0}
 QPushButton,QComboBox,QSpinBox[buttonSymbols="PlusMinus"],QSpinBox[buttonSymbols="UpDownArrows"],QDoubleSpinBox,QDateTimeEdit,QLineEdit,QKeySequenceEdit{border:1px solid %(border)s;border-radius:4px;background:%(field)s;color:%(text)s;min-height:%(field_min)dpx;padding:%(field_y)dpx %(field_x)dpx}
 QPushButton[compactButton="true"]{min-height:%(field_min)dpx;padding:%(choice_y)dpx %(choice_x)dpx}
-QPushButton:hover{background:%(hover)s;border-color:%(accent)s}
-QPushButton:checked{background:%(selected)s;border-color:%(accent)s}
-QPushButton:disabled{color:%(muted)s;background:%(panel)s}
-QPushButton[operatorChoice="true"]:checked{background:%(primary)s;color:white;border:2px solid %(accent)s;font-weight:600}
-QPushButton[operatorChoice="true"]:checked:hover{background:%(primary)s;border-color:%(text)s}
-QPushButton[operatorChoice="true"]:disabled{background:%(panel)s;color:%(muted)s;border:1px solid %(border)s}
+QComboBox,QSpinBox[buttonSymbols="PlusMinus"],QSpinBox[buttonSymbols="UpDownArrows"],QDoubleSpinBox,QDateTimeEdit,QLineEdit,QKeySequenceEdit{background:%(input)s}
+QPushButton:hover{background:%(hover)s;border-color:%(muted)s}
+QPushButton:checked{background:%(selected)s;color:%(selection_text)s;border-color:%(selection_edge)s}
+QPushButton:disabled{color:%(disabled)s;background:%(panel)s;border-color:%(divider)s}
+QPushButton[operatorChoice="true"]:checked{background:%(choice)s;color:%(choice_text)s;border:2px solid %(selection_edge)s;font-weight:600}
+QPushButton[operatorChoice="true"]:checked:hover{border-color:%(accent)s}
+QPushButton[operatorChoice="true"]:disabled{background:%(panel)s;color:%(disabled)s;border:1px solid %(divider)s}
 QPushButton[currentSeat="true"]{background:%(selected)s;border:2px solid %(accent)s;font-weight:600}
 QPushButton[displayToggle="true"]:!checked:hover{border:1px solid %(border)s}
 QPushButton[displayToggle="true"]:checked,QPushButton[displayToggle="true"]:checked:hover{background:%(field)s;border:2px solid %(accent)s}
@@ -72,22 +88,24 @@ QPushButton#tileChoice:hover{border:2px solid %(accent)s}
 QPushButton#tileChoice:pressed{border:3px solid %(primary)s}
 QToolButton#handEditAction,QToolButton#handEditApply{background:%(field)s;color:%(text)s;border:1px solid %(border)s;border-radius:3px}
 QToolButton#handEditAction:hover{background:%(hover)s;border-color:%(accent)s}
-QToolButton#handEditApply{background:%(primary)s;color:white;border-color:%(primary)s;font-weight:600}
+QToolButton#handEditApply{background:%(primary)s;color:%(primary_text)s;border-color:%(primary)s;font-weight:600}
 QToolButton#handEditAction:disabled,QToolButton#handEditApply:disabled{background:%(panel)s;color:%(muted)s;border-color:%(border)s}
-QPushButton#primary{background:%(primary)s;color:white;border-color:%(primary)s;min-height:%(primary_min)dpx}
-QPushButton#primary:disabled{background:%(panel)s;color:%(muted)s;border-color:%(border)s}
-QPushButton#riichi:checked{background:#b23241;color:white;border-color:#db6876}
-QPushButton#tenpai:checked{background:#916124;color:white;border-color:#be975f}
+QPushButton#primary{background:%(primary)s;color:%(primary_text)s;border-color:%(primary)s;min-height:%(primary_min)dpx}
+QPushButton#primary:hover,QToolButton#handEditApply:hover{background:%(primary_hover)s}
+QPushButton#primary:disabled{background:%(panel)s;color:%(disabled)s;border-color:%(divider)s}
+QPushButton#riichi:checked{background:%(riichi)s;color:%(riichi_text)s;border-color:%(riichi_edge)s;font-weight:600}
+QPushButton#tenpai:checked{background:%(tenpai)s;color:%(tenpai_text)s;border-color:%(tenpai_edge)s;font-weight:600}
 QLabel#score{font-size:23px}QLabel#muted{color:%(muted)s;font-size:11px}
 QLabel#error{color:%(error)s}QLabel#success{color:%(success)s}QLabel#sectionTitle{font-size:22px;font-weight:600}
 QLabel#deltaPlus{color:%(success)s}QLabel#deltaMinus{color:%(error)s}
-QLabel#draftPreview{background:%(draft)s;color:%(text)s;border-left:3px solid %(accent)s;padding:5px 7px}
+QLabel#draftPreview{background:%(draft)s;color:%(text)s;border-left:3px solid %(pending)s;padding:5px 7px}
 QLabel#draftPreview[published="true"]{background:%(published)s;border-left-color:%(success)s}
 QScrollArea{border:0;background:transparent}QScrollArea>QWidget>QWidget{background:%(panel)s}
 QCheckBox{spacing:6px}QCheckBox::indicator{width:15px;height:15px;border:1px solid %(border)s;background:%(field)s;border-radius:3px}
-QCheckBox::indicator:checked{background:%(primary)s;border:2px solid %(accent)s}
+QCheckBox::indicator:hover,QCheckBox:focus::indicator{border-color:%(accent)s}
+QCheckBox::indicator:checked{background:%(choice)s;border:1px solid %(selection_edge)s;image:url("%(check_icon)s")}
 QSpinBox[buttonSymbols="PlusMinus"],QSpinBox[buttonSymbols="UpDownArrows"],QDoubleSpinBox{padding:%(field_y)dpx %(step_gutter)dpx %(field_y)dpx %(field_x)dpx;min-height:%(spin_min)dpx}
-QSpinBox#playerScore{background:%(field)s;color:%(text)s;min-height:%(field_min)dpx}
+QSpinBox#playerScore{background:%(input)s;color:%(text)s;min-height:%(field_min)dpx}
 QSpinBox[buttonSymbols="PlusMinus"]::up-button,QSpinBox[buttonSymbols="UpDownArrows"]::up-button,QDoubleSpinBox::up-button{subcontrol-origin:border;subcontrol-position:center right;width:%(step_width)dpx;height:%(spin_min)dpx;background:%(field)s;border-left:1px solid %(border)s;border-top-right-radius:4px;border-bottom-right-radius:4px}
 QSpinBox[buttonSymbols="PlusMinus"]::down-button,QSpinBox[buttonSymbols="UpDownArrows"]::down-button,QDoubleSpinBox::down-button{subcontrol-origin:border;subcontrol-position:center right;right:%(step_width)dpx;width:%(step_width)dpx;height:%(spin_min)dpx;background:%(field)s;border-left:1px solid %(border)s}
 QDoubleSpinBox[compactUma="true"]{padding-right:48px}
@@ -101,40 +119,47 @@ QSpinBox[buttonSymbols="PlusMinus"]::up-arrow,QSpinBox[buttonSymbols="UpDownArro
 QSpinBox[buttonSymbols="PlusMinus"]::down-arrow,QSpinBox[buttonSymbols="UpDownArrows"]::down-arrow,QDoubleSpinBox::down-arrow{image:url("%(step_minus)s")}
 QSpinBox[buttonSymbols="PlusMinus"]::up-arrow:disabled,QSpinBox[buttonSymbols="UpDownArrows"]::up-arrow:disabled,QDoubleSpinBox::up-arrow:disabled{image:url("%(step_plus_disabled)s")}
 QSpinBox[buttonSymbols="PlusMinus"]::down-arrow:disabled,QSpinBox[buttonSymbols="UpDownArrows"]::down-arrow:disabled,QDoubleSpinBox::down-arrow:disabled{image:url("%(step_minus_disabled)s")}
-QTextEdit,QPlainTextEdit{background:%(field)s;color:%(text)s;border:1px solid %(border)s;border-radius:4px;padding:6px}
-QTabWidget::pane{border:1px solid %(border)s;background:%(bg)s}
+QTextEdit,QPlainTextEdit{background:%(input)s;color:%(text)s;border:1px solid %(border)s;border-radius:4px;padding:6px}
+QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus,QDateTimeEdit:focus,QTextEdit:focus,QPlainTextEdit:focus,QKeySequenceEdit:focus{border-color:%(accent)s}
+QTabWidget::pane{border:1px solid %(divider)s;background:%(bg)s}
 QTabBar{background:%(bg)s}
-QTabBar::tab{background:%(panel)s;padding:8px 12px;color:%(muted)s}QTabBar::tab:selected{background:%(selected)s;color:%(text)s}
+QTabBar::tab{background:%(panel)s;padding:7px 12px;color:%(muted)s;border-bottom:2px solid transparent}QTabBar::tab:selected{background:%(selected)s;color:%(selection_text)s;border-bottom-color:%(selection_edge)s}
 QComboBox QAbstractItemView{background:%(field)s;color:%(text)s;selection-background-color:%(selected)s;selection-color:%(text)s}
 QListWidget,QTreeWidget{background:%(panel)s;border:0;outline:0;padding:6px}
 QListWidget::item,QTreeWidget::item{padding:10px 9px;min-height:22px;border-radius:4px}
-QListWidget::item:selected,QTreeWidget::item:selected{background:%(selected)s;color:%(text)s}
-QListWidget::item:hover,QTreeWidget::item:hover{background:%(hover)s}
-QTableWidget,QTableView{background:%(panel)s;alternate-background-color:%(bg)s;gridline-color:%(border)s;selection-background-color:%(selected)s;selection-color:%(text)s;border:1px solid %(border)s}
-QTableWidget::item:selected,QTableView::item:selected,QTableWidget::item:selected:!active,QTableView::item:selected:!active{background:%(primary)s;color:white}
-QHeaderView::section{background:%(field)s;color:%(text)s;padding:8px;border:0;border-bottom:1px solid %(border)s}
+QListWidget::item:hover:!selected,QTreeWidget::item:hover:!selected{background:%(hover)s}
+QListWidget::item:selected,QTreeWidget::item:selected{background:%(selected)s;color:%(selection_text)s;border-left:3px solid %(selection_edge)s;padding-left:6px}
+QTableWidget,QTableView{background:%(panel)s;alternate-background-color:%(alternate)s;gridline-color:%(divider)s;selection-background-color:%(row_selected)s;selection-color:%(row_text)s;border:1px solid %(divider)s}
+QTableWidget::item:selected,QTableView::item:selected,QTableWidget::item:selected:!active,QTableView::item:selected:!active{background:%(row_selected)s;color:%(row_text)s;border-bottom:1px solid %(row_edge)s}
+QHeaderView::section{background:%(field)s;color:%(text)s;padding:8px;border:0;border-bottom:1px solid %(divider)s}
 QMenuBar,QMenu{background:%(panel)s;color:%(text)s}QMenu{border:1px solid %(border)s;padding:5px}
-QMenu::item{padding:7px 22px}QMenu::item:selected,QMenuBar::item:selected{background:%(selected)s}
+QMenu::item{padding:7px 22px}QMenu::item:selected,QMenuBar::item:selected{background:%(selected)s;color:%(selection_text)s}
+QMenu::separator{height:1px;background:%(divider)s;margin:4px 7px}
 QDockWidget{font-weight:500}QDockWidget::title{background:%(field)s;padding:%(dock_padding)dpx;border:1px solid %(border)s}
+QToolButton#dockTitleAction{color:%(muted)s;background:transparent;border:0;border-radius:3px}
+QToolButton#dockTitleAction:hover,QToolButton#dockTitleAction:focus{color:%(text)s;background:%(hover)s}
+QToolButton#dockTitleAction:disabled{color:%(disabled)s}
 QToolBar#operatorNavigation{background:%(panel)s;border:0;spacing:7px;padding:7px 0 7px 7px}
 QToolBar#operatorNavigation QToolButton{background:%(panel)s;border:0;border-radius:4px;padding:12px 8px;color:%(text)s;text-align:left}
 QToolBar#operatorNavigation QToolButton:hover{background:%(selected)s}
 QToolBar#operatorPanelSwitches{background:%(panel)s;border:0;spacing:3px;padding:3px}
 QToolBar#operatorPanelSwitches QToolButton{background:%(field)s;color:%(text)s;border:1px solid %(border)s;border-radius:3px;padding:4px 8px}
 QToolBar#operatorPanelSwitches QToolButton:hover{background:%(hover)s;border-color:%(accent)s}
-QToolBar#operatorPanelSwitches QToolButton:checked{background:%(selected)s;border-color:%(accent)s}
-QWidget#navigationResizeHandle{background:transparent;border-right:2px solid %(border)s}
+QToolBar#operatorPanelSwitches QToolButton:checked{background:%(toggle)s;border-color:%(toggle_edge)s;color:%(selection_text)s}
+QWidget#navigationResizeHandle{background:transparent;border-right:2px solid %(divider)s}
 QWidget#navigationResizeHandle:hover{background:%(accent)s}
 QMainWindow::separator{width:5px;height:5px;background:%(bg)s}QMainWindow::separator:hover{background:%(accent)s}
-QSplitter::handle{background:%(border)s}
+QSplitter::handle{background:%(divider)s}
 QToolTip{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;padding:5px}
 QScrollBar:vertical{width:9px;background:%(scroll_track)s;border-radius:4px}
 QScrollBar::handle:vertical{background:%(scroll_thumb)s;min-height:26px;margin:0 1px;border-radius:3px}
 QScrollBar::handle:vertical:hover{background:%(scroll_hover)s}
 QScrollBar::handle:vertical:pressed{background:%(scroll_pressed)s}
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent}
-QScrollBar:horizontal{height:9px;background:%(bg)s}
-QScrollBar::handle:horizontal{background:%(border)s;min-width:24px;border-radius:4px}
+QScrollBar:horizontal{height:9px;background:%(scroll_track)s}
+QScrollBar::handle:horizontal{background:%(scroll_thumb)s;min-width:24px;margin:1px 0;border-radius:3px}
+QScrollBar::handle:horizontal:hover{background:%(scroll_hover)s}QScrollBar::handle:horizontal:pressed{background:%(scroll_pressed)s}
+QScrollBar::add-page:horizontal,QScrollBar::sub-page:horizontal{background:transparent}
 QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0}
 ''' % c
 
@@ -148,18 +173,17 @@ def apply_theme(root, settings):
         settings['console_font_size'] = settings.get('settings_font_size', 14)
     colors = palette(settings)
     native = QPalette(root.palette())
-    for role, token in ((QPalette.ColorRole.Window, 'bg'), (QPalette.ColorRole.Base, 'field'),
-                        (QPalette.ColorRole.AlternateBase, 'bg'), (QPalette.ColorRole.Text, 'text'),
+    for role, token in ((QPalette.ColorRole.Window, 'bg'), (QPalette.ColorRole.Base, 'input'),
+                        (QPalette.ColorRole.AlternateBase, 'alternate'), (QPalette.ColorRole.Text, 'text'),
                         (QPalette.ColorRole.WindowText, 'text'), (QPalette.ColorRole.Button, 'field'),
-                        (QPalette.ColorRole.ButtonText, 'text'), (QPalette.ColorRole.Highlight, 'primary'),
+                        (QPalette.ColorRole.ButtonText, 'text'), (QPalette.ColorRole.Highlight, 'row_selected'),
+                        (QPalette.ColorRole.HighlightedText, 'row_text'),
                         (QPalette.ColorRole.Link, 'accent'),
                         (QPalette.ColorRole.PlaceholderText, 'muted'), (QPalette.ColorRole.ToolTipBase, 'panel'),
                         (QPalette.ColorRole.ToolTipText, 'text')):
         native.setColor(role, QColor(colors[token]))
-    native.setColor(QPalette.ColorRole.HighlightedText, QColor('white'))
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
-        native.setColor(QPalette.ColorGroup.Disabled, role, QColor(colors['muted']))
-    if root.palette() != native: root.setPalette(native)
+        native.setColor(QPalette.ColorGroup.Disabled, role, QColor(colors['disabled']))
     font_height = None
     if root.property('deskScaleControls'):
         family = settings.get('console_font_family')
@@ -173,6 +197,8 @@ def apply_theme(root, settings):
     root._typography_base_style = source
     root._typography_rendered_style = rendered
     apply_desk(root, settings)
+    # Repolishing a stylesheet restores Qt's previous native palette.
+    if root.palette() != native: root.setPalette(native)
     # Qt's stylesheet palette can leave unstyled Link roles at the platform's
     # default blue. Painted recognition feedback needs the same theme accents.
     from PySide6.QtWidgets import QWidget

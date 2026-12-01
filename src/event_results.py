@@ -11,7 +11,7 @@ def recorded_datetime(record):
     if value:
         try:
             return datetime.fromisoformat(value).astimezone()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError, OSError):
             pass
     return None
 

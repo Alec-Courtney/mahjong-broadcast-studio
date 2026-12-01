@@ -5,13 +5,14 @@ import copy
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
     QDialogButtonBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+    QLineEdit, QPushButton, QScrollArea, QSpinBox, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
     QSizePolicy, QVBoxLayout, QWidget)
 
 from hand_history import context_for, event_for, hand_deltas
+from desk_theme import PALETTES
 from mahjong_values import YAKU, yaku_total
 
 
@@ -50,8 +51,19 @@ def summary(hand):
             + ' · 交立直棒：' + sticks)
 
 
+class LedgerDelegate(QStyledItemDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        status = index.data(Qt.ItemDataRole.UserRole)
+        if status in ('success', 'error'):
+            background = option.palette.color(QPalette.ColorRole.Window)
+            colors = PALETTES['dark' if background.lightness() < 128 else 'light']
+            option.palette.setColor(QPalette.ColorRole.Text, QColor(colors[status]))
+
+
 def make_table(headers):
     table = QTableWidget(0, len(headers))
+    table.setItemDelegate(LedgerDelegate(table))
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().hide()
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -69,7 +81,7 @@ def put(table, row, column, text, delta=None):
     item.setToolTip(text)
     item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if column else Qt.AlignmentFlag.AlignLeft))
     if delta:
-        item.setForeground(QColor('#3aa879' if delta > 0 else '#df6464'))
+        item.setData(Qt.ItemDataRole.UserRole,'success' if delta > 0 else 'error')
     table.setItem(row, column, item)
     return item
 
@@ -222,10 +234,9 @@ class ArchivedHandHistoryDialog(QDialog):
     def __init__(self,parent,record,settings):
         super().__init__(parent)
         from desk_theme import apply_theme
-        from ui_widgets import button, row
+        from ui_widgets import button, row, size_dialog
         self.setWindowTitle('半庄逐局收支 · '+record.get('title','半庄'))
-        screen=self.screen().availableGeometry()
-        self.resize(min(1100,screen.width()-40),min(700,screen.height()-60))
+        size_dialog(self,1320,840)
         layout=QVBoxLayout(self)
         self.ledger=ArchivedHandHistoryWidget(self,record)
         layout.addWidget(self.ledger,1)
@@ -245,9 +256,8 @@ class HandCorrectionDialog(QDialog):
         event = event_for(self.hand)
         self.loading = True
         self.setWindowTitle('小局详情与收支更正 · ' + self.hand['label'])
-        self.resize(960, 790)
-        screen = self.screen().availableGeometry()
-        self.resize(min(self.width(), screen.width() - 40), min(self.height(), screen.height() - 50))
+        from ui_widgets import size_dialog
+        size_dialog(self,1140,890)
         layout = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication,QDialog,QFileDialog,QFormLayout,QHBo
 from corner_header import CORNER_TITLE_SIZE,corner_canvas_size,corner_options,corner_texts,draw_corner_header,validate_corner_config
 from desk_theme import apply_theme,status as status_style
 from i18n import tr
-from ui_widgets import button,decimal,integer,note,row
+from ui_widgets import button,decimal,integer,note,row,size_dialog
 from settings_window import SettingsWindow, saves_section
 
 
@@ -45,7 +45,7 @@ class CornerHeaderDialog(SettingsWindow):
         super().__init__(main if isinstance(main,QWidget) else parent);self.main=main;self.model=main.model;self.manager=main.manager
         self.set_transient_owner(parent or main)
         self.loading=False;self._applying=False;self._theme_signature=None
-        self.setWindowTitle('赛事标识与 Logo');self.resize(700,700);self.setMinimumSize(570,540);self.setModal(False)
+        self.setWindowTitle('赛事标识与 Logo');size_dialog(self,900,800,minimum=(570,480));self.setModal(False)
         root=QVBoxLayout(self);self.preview=CornerPreview(self.model,self)
         self.preview_scroll=QScrollArea();self.preview_scroll.setWidgetResizable(True);self.preview_scroll.setWidget(self.preview)
         self.preview_scroll.setMinimumHeight(min(330,corner_canvas_size(self.preview.values)[1]+2));self.preview_scroll.setMaximumHeight(330);root.addWidget(self.preview_scroll)

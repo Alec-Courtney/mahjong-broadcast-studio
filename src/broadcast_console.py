@@ -11,11 +11,12 @@ from PySide6.QtCore import Qt,QEvent,QSignalBlocker,QTimer
 from PySide6.QtGui import QColor,QIcon,QPixmap
 from PySide6.QtWidgets import (QAbstractItemView,QCheckBox,QComboBox,QDialog,QFileDialog,QFormLayout,QGridLayout,QGroupBox,QHBoxLayout,QHeaderView,QLabel,QLineEdit,QMenu,QMessageBox,QScrollArea,QSizePolicy,QTableWidget,QTableWidgetItem,QTabWidget,QTextEdit,QVBoxLayout,QWidget)
 
-from ui_widgets import button, row, choice, integer, decimal, selected, note, SidebarPages
+from ui_widgets import button, row, choice, integer, decimal, selected, note, size_dialog, SidebarPages
 from desk_theme import apply_theme, status as set_status_style
 from color_input import ColorDelegate
 from event_roster import PLAYER_STATUSES, change_player, removal_reasons, selected_profile
 from settings_preview import ArtworkPreview,RiichiAnimationPreview
+from artwork import HUD_DEFAULT_OPACITY
 
 EXTENSIONS={'table_scores':'上方积分','qualification':'侧边展示栏','four_conditions':'四人条件（全屏）','commentary':'术语解释','standings':'底部积分','statistics':'技术统计','chart':'比赛走势','corner_header':'右上角标识'}
 COUNTERS=[('hands','总局数'),('calls','副露局数'),('riichi','立直局数'),('wins','和牌局数'),('deal_ins','放铳局数'),('win_points','和牌得点'),('deal_in_points','放铳失点')]
@@ -141,7 +142,7 @@ class BroadcastDialog(SettingsWindow):
  def __init__(self,main,*,workspace_roster=False):
   super().__init__(main);self.main=main;self.model=main.model;self.manager=main.manager;self.demo_session=DemoSession(self.model);self.loading=False;self.photo_drafts={};self.roster_original={};self.active_builtin=None;self.active_term_id=None;self.editing_term_ref=None;self.setting_term=False;self._config_drafts={}
   self.event_workspace=None;self.workspace_roster=workspace_roster
-  self.setWindowTitle('赛事控制');self.setModal(False);self.resize(1130,820);self.setMinimumSize(960,650)
+  self.setWindowTitle('赛事控制');self.setModal(False);size_dialog(self,1400,920,minimum=(760,480))
   root=QVBoxLayout(self);self.scene_controls=QWidget();scene_layout=QVBoxLayout(self.scene_controls);scene_layout.setContentsMargins(0,0,0,0);root.addWidget(self.scene_controls)
   self.demo_badge=QLabel();self.demo_badge.setObjectName('muted');scene_layout.addLayout(row('播出场景',button('对局',lambda:self.scene('table')),button('晋级战',lambda:self.scene('qualification')),button('赛后',lambda:self.scene('review')),button('净画面',lambda:self.scene('clean')),1,self.demo_badge))
   self.visibility={};visibility_grid=QGridLayout()
@@ -164,7 +165,7 @@ class BroadcastDialog(SettingsWindow):
   self.status.setMinimumHeight(28)
   apply_theme(self,self.model.settings)
   self.model.changed.connect(self.on_model_changed);self.model.display_changed.connect(self.on_display_changed);self.tabs.currentChanged.connect(self.on_category_changed);self.reload()
-  self.track_settings('presentation',lambda:form_values(self.title,self.event_mode,self.settlement_enabled,self.settlement_hold,self.settlement_total_hold,self.statistics_scope,self.statistics_view,self.statistics_page,self.show_match_title,self.table_score_mode,self.table_score_layout),self.save_presentation)
+  self.track_settings('presentation',lambda:form_values(self.title,self.event_mode,self.settlement_enabled,self.settlement_hold,self.settlement_total_hold,self.statistics_scope,self.statistics_view,self.statistics_page,self.table_score_mode,self.table_score_layout),self.save_presentation)
   self.track_settings('postmatch',self.postmatch_values,self.save_postmatch)
   if self.workspace_roster:
    self.track_technical_baselines()
@@ -203,6 +204,7 @@ class BroadcastDialog(SettingsWindow):
   self.track_settings('commentary_duration',lambda:form_values(self.commentary_duration),self.save_commentary_duration)
   presentation=self.categories['presentation'].widget().layout()
   presentation.insertWidget(0,self.scene_controls)
+  presentation.insertWidget(1,self.build_hud_settings())
   self.attach_live_animation_settings()
   presentation.addWidget(button('管理侧栏方案',self.main.open_sidebar_presets))
   self.tabs.currentChanged.connect(self.on_category_changed)
@@ -321,16 +323,19 @@ class BroadcastDialog(SettingsWindow):
   except Exception as error:self._save_failed=True;set_status_style(self.status,'error');self.status_source=str(error);self.status.setText(tr(str(error)));return None
  def config(self):return self.model.state['broadcast']['config']
  def _config_draft(self,section):
-  return {'presentation':self.presentation_values,'postmatch':self.postmatch_values,'qualification':self.qualification_values}[section]()
+  return {'presentation':self.presentation_values,'postmatch':self.postmatch_values,'qualification':self.qualification_values,'hud':self.hud_values}[section]()
  def _config_live(self,section,draft):
   live={key:copy.deepcopy(self.config().get(key)) for key in draft}
   if section=='postmatch':
    from postmatch_config import postmatch_options
    return postmatch_options(self.config())
   if section=='presentation':
-   defaults=dict(statistics_scope='all',statistics_view='rates',statistics_page=0,show_match_title=True)
+   defaults=dict(statistics_scope='all',statistics_view='rates',statistics_page=0)
    for key,default in defaults.items():live[key]=copy.deepcopy(self.config().get(key,default))
    live['_bottom_mode']=self.manager.bottom_mode()
+  if section=='hud':
+   live.update(hud_opacity=self.config().get('hud_opacity',HUD_DEFAULT_OPACITY),
+               show_match_title=self.config().get('show_match_title',True))
   if section=='qualification':
    from qualification_presentation import qualification_context
    context=qualification_context(self.model);live.update(qualification_mode=context['mode'],qualification_slots=context['slots'])
@@ -342,8 +347,11 @@ class BroadcastDialog(SettingsWindow):
   values=self._config_live(section,self._config_draft(section));loading=self.loading;self.loading=True
   try:
    if section=='postmatch':self.load_postmatch_controls(self.config())
+   elif section=='hud':
+    self.hud_opacity.setValue(round(values['hud_opacity']*100))
+    self.show_match_title.setChecked(values['show_match_title'])
    else:
-    names={'presentation':{'title':'title','event_mode':'event_mode','settlement_enabled':'settlement_enabled','settlement_hold':'settlement_hold','settlement_total_hold':'settlement_total_hold','statistics_scope':'statistics_scope','statistics_view':'statistics_view','statistics_page':'statistics_page','show_match_title':'show_match_title','table_score_mode':'table_score_mode','table_score_layout':'table_score_layout','_bottom_mode':'standings_mode'},
+    names={'presentation':{'title':'title','event_mode':'event_mode','settlement_enabled':'settlement_enabled','settlement_hold':'settlement_hold','settlement_total_hold':'settlement_total_hold','statistics_scope':'statistics_scope','statistics_view':'statistics_view','statistics_page':'statistics_page','table_score_mode':'table_score_mode','table_score_layout':'table_score_layout','_bottom_mode':'standings_mode'},
            'qualification':{'qualification_layout':'qualification_layout','qualification_title':'qualification_title','qualification_focus':'qualification_focus','qualification_mode':'qualification_target','qualification_slots':'qualification_slots','qualification_calculation':'qualification_mode','qualification_final':'qualification_final','qualification_tie_break':'qualification_tie','start_points':'start_points','return_points':'return_points','oka_enabled':'oka','tie_break':'tie_break'}}[section]
     for key,name in names.items():
      if key not in values:continue
@@ -372,6 +380,27 @@ class BroadcastDialog(SettingsWindow):
   from sidebar_presets import SIDEBAR_SETTING_KEYS
   command=self.model.configure_sidebar if set(values)<=SIDEBAR_SETTING_KEYS|{'sidebar_presets','sidebar_duration'} else self.model.configure_broadcast
   return self.run(lambda:command(values),message)
+ def build_hud_settings(self):
+  group=QGroupBox('局况 · 宝牌');layout=QVBoxLayout(group);form=QFormLayout()
+  self.hud_opacity=integer(0,100);self.hud_opacity.setSuffix(' %')
+  self.show_match_title=QCheckBox('显示比赛标题')
+  self.show_match_title.setToolTip('使用导播台「局况」中的比赛标题')
+  form.addRow('局况底色不透明度',row(self.hud_opacity,1));form.addRow('',self.show_match_title)
+  layout.addLayout(form);layout.addLayout(row(button('保存局况宝牌设置',self.save_hud),1))
+  self._refresh_config_draft('hud')
+  self.track_settings('hud',lambda:form_values(self.hud_opacity,self.show_match_title),self.save_hud)
+  return group
+ def hud_values(self):
+  return dict(hud_opacity=self.hud_opacity.value()/100,show_match_title=self.show_match_title.isChecked())
+ @saves_section('hud')
+ def save_hud(self):
+  def save():
+   if not self.hud_opacity.hasAcceptableInput():raise ValueError('数字尚未填写完整，请检查后再保存')
+   self.hud_opacity.interpretText()
+   merged,changed=self._merge_config_draft('hud')
+   if changed:self.model.configure_presentation({key:merged[key] for key in changed})
+   self._refresh_config_draft('hud')
+  self.run(save,'已应用')
  def build_presentation(self):
   page=self.page('播出');form=QFormLayout();self.title=QLineEdit();self.title.setMaxLength(100)
   self.build_animation_controls(page)
@@ -391,14 +420,14 @@ class BroadcastDialog(SettingsWindow):
   self.sidebar_mode.activated.connect(lambda _:self.set_sidebar_mode())
   self.sidebar_scope.activated.connect(self.save_sidebar_page);self.sidebar_auto_page.toggled.connect(self.save_sidebar_page);self.sidebar_page_interval.valueChanged.connect(self.save_sidebar_page)
   self.sidebar_page.valueChanged.connect(self.save_sidebar_page);self.sidebar_page_size.valueChanged.connect(self.save_sidebar_page);self.sidebar_duration.valueChanged.connect(self.save_sidebar_page)
-  self.show_match_title=QCheckBox('显示局况上方赛事标题');self.replay_chart_button=button('重播点数走势',lambda:self.run(self.manager.replay_chart))
+  self.replay_chart_button=button('重播点数走势',lambda:self.run(self.manager.replay_chart))
   self.table_score_mode=choice([('自动：两把制显示第一把，其余累计','auto'),('第一半庄结果','first_game'),('累计 pt','cumulative')])
   self.table_score_layout=choice([('紧凑双行','compact'),('四人横排','columns')])
   form.addRow('赛事标题',self.title);form.addRow('比赛类型',self.event_mode);form.addRow('',self.settlement_enabled)
   for control in (self.settlement_hold,self.settlement_total_hold):control.setParent(self);control.hide()
   form.addRow('左侧内容',self.sidebar_mode);form.addRow('排名范围',self.sidebar_scope);form.addRow('翻页',row(self.sidebar_auto_page,self.sidebar_page_interval,self.fixed_first_page_button,1));form.addRow('侧栏页码',row(self.sidebar_page,'每页',self.sidebar_page_size,1));form.addRow('底部显示',self.standings_mode);form.addRow('点数走势',self.replay_chart_button)
   form.addRow('侧栏收起',row(self.sidebar_duration,self.sidebar_close_button,1))
-  form.addRow('统计范围',self.statistics_scope);form.addRow('统计版式',self.statistics_view);form.addRow('统计页码',self.statistics_page);form.addRow('',self.show_match_title)
+  form.addRow('统计范围',self.statistics_scope);form.addRow('统计版式',self.statistics_view);form.addRow('统计页码',self.statistics_page)
   self.place_table_scores_button=button('定位到局况旁',lambda:self.run(self.manager.place_table_scores))
   form.addRow('上方积分',row(self.table_score_mode,self.place_table_scores_button,1))
   form.addRow('积分条版式',self.table_score_layout)
@@ -617,7 +646,7 @@ class BroadcastDialog(SettingsWindow):
    self._refresh_config_draft('presentation')
   self.run(save,'已应用')
  def presentation_values(self):
-  return {'title':self.title.text().strip(),'event_mode':self.event_mode.currentData(),'settlement_enabled':self.settlement_enabled.isChecked(),'settlement_hold':self.settlement_hold.value(),'settlement_total_hold':self.settlement_total_hold.value(),'statistics_scope':self.statistics_scope.currentData(),'statistics_view':self.statistics_view.currentData(),'statistics_page':self.statistics_page.value()-1,'show_match_title':self.show_match_title.isChecked(),'table_score_mode':self.table_score_mode.currentData(),'table_score_layout':self.table_score_layout.currentData(),'_bottom_mode':self.standings_mode.currentData()}
+  return {'title':self.title.text().strip(),'event_mode':self.event_mode.currentData(),'settlement_enabled':self.settlement_enabled.isChecked(),'settlement_hold':self.settlement_hold.value(),'settlement_total_hold':self.settlement_total_hold.value(),'statistics_scope':self.statistics_scope.currentData(),'statistics_view':self.statistics_view.currentData(),'statistics_page':self.statistics_page.value()-1,'table_score_mode':self.table_score_mode.currentData(),'table_score_layout':self.table_score_layout.currentData(),'_bottom_mode':self.standings_mode.currentData()}
  def set_sidebar_mode(self):
   if self.loading:return
   mode=self.sidebar_mode.currentData()
@@ -1163,7 +1192,7 @@ class BroadcastDialog(SettingsWindow):
    self.run(load,'赛事数据已导入')
  def toggle(self,key,enabled):
   if not self.loading:self.run(lambda:self.manager.set_extension_visible(key,enabled))
- def scene(self,name):self.run(lambda:self.manager.apply_scene(name))
+ def scene(self,name):self.run(lambda:self.manager.apply_scene(name,resume_output=True))
  def commit_match(self):
   command=self.model.matches.confirm_finished if self.model.event_store else self.model.commit_match
   self.run(command,'本场积分已记录；重复记录不会重复计分')
@@ -1185,7 +1214,7 @@ class BroadcastDialog(SettingsWindow):
   self.refresh_opening_controls()
   self.event_mode.setEnabled(not self.model.event_store)
   if self.model.event_store:self.event_mode.setToolTip('比赛类型在创建后固定；需要其他赛制时请新建赛事。')
-  selected(self.statistics_scope,config.get('statistics_scope','all'));selected(self.statistics_view,config.get('statistics_view','rates'));self.statistics_page.setValue(config.get('statistics_page',0)+1);self.show_match_title.setChecked(config.get('show_match_title',True))
+  selected(self.statistics_scope,config.get('statistics_scope','all'));selected(self.statistics_view,config.get('statistics_view','rates'));self.statistics_page.setValue(config.get('statistics_page',0)+1)
   selected(self.table_score_mode,config.get('table_score_mode','auto'));selected(self.table_score_layout,config.get('table_score_layout','compact'));selected(self.qualification_layout,config.get('qualification_layout','four'));self.qualification_title.setText(config.get('qualification_title',''))
   selected(self.sidebar_mode,config.get('sidebar_mode','qualification'));self.sidebar_page.setValue(config.get('sidebar_page',0)+1);self.sidebar_page_size.setValue(config.get('sidebar_page_size',10));selected(self.sidebar_scope,config.get('sidebar_scope','all'));self.sidebar_auto_page.setChecked(config.get('sidebar_auto_page',True));self.sidebar_page_interval.setValue(config.get('sidebar_page_interval',10))
   self.sidebar_duration.setValue(config.get('sidebar_duration',15))
@@ -1198,6 +1227,7 @@ class BroadcastDialog(SettingsWindow):
   else:
    self.reload_roster()
   if 'live_animation' in self._settings_sections:self.load_live_animations()
+  if 'hud' in self._settings_sections:self._refresh_config_draft('hud')
   self.active_builtin=None;self.active_term_id=None;self.editing_term_ref=None;self.setting_term=False;self.loading=False
   self.load_commentary(config)
   self.refresh_qualification_preview()
@@ -1242,6 +1272,10 @@ class BroadcastDialog(SettingsWindow):
   dirty=self.dirty_sections()
   if 'live_animation' in self._settings_sections and 'live_animation' not in dirty and self._animation_live!=self.animation_values():
    self.load_live_animations();self.mark_saved('live_animation')
+  if 'hud' in self._settings_sections and 'hud' not in dirty:
+   draft,live=self._config_drafts['hud']
+   if live!=self._config_live('hud',draft):
+    self._refresh_config_draft('hud');self.mark_saved('hud')
   if 'qualification' not in dirty:
    self.load_qualification_scope();self.mark_saved('qualification')
    if 'qualification' in self._config_drafts:

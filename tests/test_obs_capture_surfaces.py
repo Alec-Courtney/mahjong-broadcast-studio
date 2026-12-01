@@ -11,10 +11,11 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
 from PySide6.QtCore import Qt,QPoint,QPointF,QRect,QEvent,QObject
-from PySide6.QtGui import QImage,QColor,QMouseEvent
+from PySide6.QtGui import QImage,QColor,QMouseEvent,QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication,QMessageBox
 from console import Console
+from artwork import ROUND_FRAME_STROKE,ROUND_FRAME_TOP,ROUND_HEADER,ROUND_WIDTH
 from model import Model
 from overlays import OverlayManager
 from settings_dialog import SettingsDialog
@@ -154,6 +155,53 @@ class OBSCaptureTests(unittest.TestCase):
         self.manager.tick();APP.processEvents()
         self.assertGreater(counter.count,0)
         surface.removeEventFilter(counter)
+
+    def test_hud_title_and_background_alpha_follow_the_saved_settings(self):
+        def draw():
+            image=QImage(*self.manager.base_size('round'),QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            painter=QPainter(image)
+            self.manager.draw_content(painter,'round',static=True)
+            painter.end()
+            return image
+
+        capture=self.manager.hud_capture
+        position=capture.pos();width=capture.width();full_height=capture.height()
+        self.model.field('title','Shou.League S2 团队赛')
+        self.model.dora('1m')
+        self.manager.save_geometry()
+        for theme in ('mleague','saikouisen'):
+            with self.subTest(theme=theme):
+                self.model.setting('theme',theme)
+                self.model.configure_presentation(dict(hud_opacity=.4,show_match_title=True))
+                titled=draw()
+                header_bottom=ROUND_HEADER+ROUND_FRAME_TOP-ROUND_FRAME_STROKE//2
+                ink=[(x,y) for y in range(header_bottom) for x in range(ROUND_WIDTH)
+                     if titled.pixelColor(x,y).alpha()>120]
+                self.assertAlmostEqual(min(x for x,y in ink),16,delta=2)
+                self.assertAlmostEqual((min(y for x,y in ink)+max(y for x,y in ink))/2,header_bottom/2,delta=2)
+                self.assertEqual(titled.pixelColor(224,ROUND_HEADER+54).alpha(),102)
+
+                self.model.configure_presentation(dict(show_match_title=False))
+                compact=draw()
+                self.assertEqual(compact.height(),titled.height()-ROUND_HEADER)
+                self.assertEqual(compact.pixelColor(224,1).alpha(),102)
+                self.assertEqual((capture.pos(),capture.width()),(position,width))
+                self.assertLess(capture.height(),full_height)
+
+                self.model.configure_presentation(dict(hud_opacity=0))
+                bare=draw()
+                self.assertEqual(bare.pixelColor(224,54).alpha(),0)
+                self.assertEqual(bare.pixelColor(400,30).alpha(),255)
+
+        reopened=OverlayManager(Model(self.model.path))
+        try:
+            self.assertEqual(reopened.hud_capture.size(),capture.size())
+        finally:reopened.close(persist=False)
+        self.model.configure_presentation(dict(show_match_title=True))
+        self.assertEqual(capture.height(),full_height)
+        self.model.field('title','')
+        self.assertLess(capture.height(),full_height)
 
     def test_broken_v1_row_is_repaired_and_saved_as_a_complete_group(self):
         self.model.settings['broadcast_canvas_version']=1

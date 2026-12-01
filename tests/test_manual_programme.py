@@ -91,6 +91,50 @@ class ManualProgrammeTests(unittest.TestCase):
         self.manager.set_bottom_mode('final_scores');self.assertIsNone(self.manager._final_card_change)
         self.manager.set_bottom_mode('final_pt');self.assertIsNotNone(self.manager._final_card_change)
 
+    def test_legacy_accessories_leave_after_a_nonterminal_settlement(self):
+        from artwork import render_image
+        self.model.setting('theme','saikouisen')
+        self.model.submit_waits(0,['3p'],4)
+        self.model.meld(0,'pon',['1s']*3,1,0)
+        self.model.draw()
+        self.assertEqual(self.model.state['phase'],'result')
+        start=self.manager.animation.started
+        def frame(age):
+            return render_image(self.manager.art,'player',0,now=start+age)
+        early=frame(0)
+        late=frame(.30)
+        self.assertGreater(early.pixelColor(30,125).alpha(),0)
+        self.assertEqual(late.pixelColor(30,125).alpha(),0)
+        self.assertNotEqual(early.copy(142,276,260,53),late.copy(142,276,260,53))
+        self.model.next_hand()
+        self.assertFalse(self.model.state['players'][0]['tenpai'])
+
+    def test_final_score_motion_keeps_identity_and_reverses_from_visible_frame_in_both_styles(self):
+        from artwork import render_image
+        self.finish_hand()
+        for theme in ('mleague','saikouisen'):
+            with self.subTest(theme=theme),patch('time.monotonic',return_value=200.) as clock:
+                self.model.setting('theme',theme)
+                self.manager.set_bottom_mode('final_scores')
+                self.manager.set_bottom_mode('final_pt')
+                change=self.manager._final_card_change
+                clock.return_value+=.12
+                in_flight=change.score_image(0,clock.return_value)
+                self.manager.set_bottom_mode('final_scores')
+                reverse=self.manager._final_card_change
+                self.assertEqual(reverse.score_image(0,clock.return_value),in_flight)
+                clock.return_value+=1
+                image=QImage(*PLAYER_LAYOUT.canvas,QImage.Format.Format_ARGB32_Premultiplied)
+                image.fill(Qt.GlobalColor.transparent)
+                painter=QPainter(image)
+                try:reverse.paint(painter,0,clock.return_value)
+                finally:painter.end()
+                steady=render_image(self.manager.art,'player',0,now=clock.return_value)
+                self.assertEqual(image.copy(10,170,100,135),steady.copy(10,170,100,135))
+                # The frozen final frame has the same score and rank as the normal painter.
+                self.assertEqual(image.copy(142,180,258,148),steady.copy(142,180,258,148))
+                self.manager.tick()
+
     def test_music_device_failure_is_reported_and_clears_pressed_state(self):
         self.controller.music.set_enabled(True);self.wait_ready(lambda:not self.controller.music.preparing)
         audio=self.controller.music.audio;errors=[];self.controller.music.failed.connect(errors.append)
