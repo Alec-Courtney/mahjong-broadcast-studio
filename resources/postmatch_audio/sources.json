@@ -1,75 +1,78 @@
 {
   "title_axes_reveal": {
-    "source": "reference\\ML_Full_Recreation\\06_合成音效\\title_axes_reveal.wav",
-    "source_sha256": "6402db0548a0ece2e1023a868b34c58f8248b417f3f1b20d903f397b07d134b4",
-    "packaged_sha256": "fa10505ffb50a62614be6ddc9016df79626a66da92c6a90debf387655086fb00",
+    "source": "resources/postmatch_audio/title_axes_reveal.wav",
+    "source_commit": "47485f3956a0f4a94a51c67ec9e5aaca00564d90",
+    "source_sha256": "fa10505ffb50a62614be6ddc9016df79626a66da92c6a90debf387655086fb00",
+    "processing": "保留原有分层铃音，柔化高频，补入短促起音和渐弱的反射声。",
+    "runtime_gain_db": -3.0,
     "duration_seconds": 0.78,
+    "sample_frames": 37440,
     "channels": 2,
     "sample_width": 2,
-    "sample_rate": 48000
+    "sample_rate": 48000,
+    "peak": 0.35101318359375,
+    "packaged_sha256": "04b9479c4023743e1015b679f7425d2e9fa1c58a724e2f17a9fbf268dc3d6906"
   },
   "graph_reveal": {
-    "runtime_gain_db": 0.0,
     "kind": "broadcast_recording_derivative",
-    "new_synthesis": false,
+    "source": "reference/ML_Full_Recreation/05_音频参考/A_降低解说_原始电平.wav",
+    "source_sha256": "49e8a82a9c877bdd374a14f0053bf992b1fe32253a162d67813ef4fa579a0879",
+    "source_interval_seconds": [
+      6.169,
+      8.836
+    ],
     "not_fully_isolated": true,
-    "description": "Restore the old recorded graph sound from the supplied UVR estimate, retaining its existing zero-phase 3kHz highpass. Minor programme residue may remain; not an isolated original SE stem. Play once during line drawing, separate from the continuous pure-music loop.",
-    "source": "reference\\ML_Full_Recreation\\05_音频参考\\A_折线绘制_观察参考.wav",
-    "source_sha256": "372644d14841bb6e323876e3ea7cd8920b6ab43354384cb6e4babc2277e9bcaf",
-    "original_video": "reference/ML_Full_Recreation/02_原始参考/A_15769_比赛结束到折线图.mp4",
-    "original_source_interval_seconds": [
-      5.933,
-      8.6
-    ],
-    "reference_file_source_interval_seconds": [
-      5.85,
-      8.65
-    ],
-    "reference_crop_start_seconds": 0.083,
-    "resample": "scipy.signal.resample_poly, 160/147, stereo axis 0, default Kaiser beta 5, constant padding",
-    "crop_after_resample_frames": [
-      3984,
-      132000
-    ],
-    "edge_fade_milliseconds": 8,
-    "edge_fade_shape": "sin(linspace(0, pi/2, 384))**2; reversed at end",
-    "fixed_gain": 0.5127808024441959,
-    "fixed_gain_db": -5.801364847187979,
-    "compression": false,
-    "pitch_shift": false,
-    "packaged_sha256": "1fa92f353ba629cb4bc6b5b5b11475a73e5d43329af337efdd28a6a8ee340102",
+    "new_synthesis": true,
+    "processing": "从降低解说的录音中选出周期性窄频成分，压低持续高音，用随脉冲起伏的滤波噪声补足扫动声。",
+    "runtime_gain_db": 0.0,
     "duration_seconds": 2.667,
     "sample_frames": 128016,
-    "peak": 0.35479736328125,
     "channels": 2,
     "sample_width": 2,
-    "sample_rate": 48000
+    "sample_rate": 48000,
+    "peak": 0.24554443359375,
+    "packaged_sha256": "37f22820bbabe951725ab3b0e59bf9acc0437ab8ea8efd6ba2c47b01f4584763"
   },
   "photo_cards_reveal": {
-    "source": "reference\\ML_Full_Recreation\\06_合成音效\\photo_cards_reveal.wav",
-    "source_sha256": "38664f8a6a5382f053da1ac1e18b7ca4efb14e1dc7c85a9fc2478642abe28b4b",
-    "packaged_sha256": "db6f2f0a9bf3673cd8da665d46123c9289d810ada95ed4a1531974e6eb5d1bd0",
+    "source": "resources/postmatch_audio/photo_cards_reveal.wav",
+    "source_commit": "47485f3956a0f4a94a51c67ec9e5aaca00564d90",
+    "source_sha256": "db6f2f0a9bf3673cd8da665d46123c9289d810ada95ed4a1531974e6eb5d1bd0",
+    "processing": "在原扫声上叠加相隔 100 毫秒的四个短音，跟随人物卡入场，合成一段播放。",
+    "runtime_gain_db": -4.0,
     "duration_seconds": 0.7,
+    "sample_frames": 33600,
     "channels": 2,
     "sample_width": 2,
-    "sample_rate": 48000
+    "sample_rate": 48000,
+    "peak": 0.35400390625,
+    "packaged_sha256": "4079e199db8b78887584a5d2a193cc3e96c018b7f140acbb17e5ed246de58803"
   },
   "layout_sweep": {
-    "source": "reference\\ML_Full_Recreation\\06_合成音效\\layout_sweep.wav",
-    "source_sha256": "185a0e13b90abfbe4f181a5108bbc966a37230c7eb59318c1d9976116b579147",
-    "packaged_sha256": "405fcc37092c2df7d2869ea6ae0440428701000b7cbcacf594810429bdbc9661",
+    "source": "resources/postmatch_audio/layout_sweep.wav",
+    "source_commit": "47485f3956a0f4a94a51c67ec9e5aaca00564d90",
+    "source_sha256": "405fcc37092c2df7d2869ea6ae0440428701000b7cbcacf594810429bdbc9661",
+    "processing": "在原下扫与回升之间补入较低的风声，让回升的尾音随卡片移动渐弱。",
+    "runtime_gain_db": 0.0,
     "duration_seconds": 1.6,
+    "sample_frames": 76800,
     "channels": 2,
     "sample_width": 2,
-    "sample_rate": 48000
+    "sample_rate": 48000,
+    "peak": 0.30242919921875,
+    "packaged_sha256": "5d3ad2353377c3563e47e72d0a060b773d722fb4802add227e69944e1a3dfc75"
   },
   "data_sweep": {
-    "source": "reference\\ML_Full_Recreation\\06_合成音效\\data_sweep.wav",
-    "source_sha256": "5c55552431d8e86e74408318e01f10c673b44e6b4a072f4b1cae5e78378bd614",
-    "packaged_sha256": "c7530dec08499f386cf9d9b40e2014259acd89f02757763106df25cb7ea922c6",
+    "source": "resources/postmatch_audio/data_sweep.wav",
+    "source_commit": "47485f3956a0f4a94a51c67ec9e5aaca00564d90",
+    "source_sha256": "c7530dec08499f386cf9d9b40e2014259acd89f02757763106df25cb7ea922c6",
+    "processing": "将扫声集中在中频，用下行的窄带噪声突出数据落位，收短尾音。",
+    "runtime_gain_db": -2.0,
     "duration_seconds": 0.8,
+    "sample_frames": 38400,
     "channels": 2,
     "sample_width": 2,
-    "sample_rate": 48000
+    "sample_rate": 48000,
+    "peak": 0.329681396484375,
+    "packaged_sha256": "af2dba3a6bfc74bf32abfacc7890ddbc7e6100676fb222cf93894312749ceb0f"
   }
 }

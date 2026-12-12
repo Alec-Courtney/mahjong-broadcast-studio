@@ -1,15 +1,32 @@
 {
   "kind": "source_recording_derived",
+  "asset": "resources/riichi_audio/riichi_declare.wav",
+  "sources": [
+    {
+      "file": "reference/richi music/334f5e6ead02914ded37d27b7e5d59c9.mp4",
+      "sha256": "5c85924d3a185f06ad695b2f51897e4c3712cd780dffa65a77e9856d2bdaa7c4",
+      "timeline_offset_frames": -6692
+    },
+    {
+      "file": "reference/richi music/827d28e4dfe02a855313dbb685f69a00.mp4",
+      "sha256": "17b53270331faeba7c0186c180b891ae06ac0c828ecb3a87ba7444d4d78ae6ca",
+      "timeline_offset_frames": 8401
+    }
+  ],
+  "crossfade_seconds": [
+    0.855,
+    1.048
+  ],
+  "processing": "将两段录音对齐到 48 kHz 时间线，取第一段起音、第二段尾音，避开各自的解说，衔接后调整中高频和瞬态。",
+  "active_window_seconds": [
+    0.42,
+    2.45
+  ],
   "duration_seconds": 2.5,
   "sample_frames": 120000,
   "channels": 2,
   "sample_width": 2,
   "sample_rate": 48000,
-  "peak": 0.707366943359375,
-  "packaged_sha256": "db8579e9582e79a1657185a376f4d5b05cc0f3cb3329a99e85a9abd8ef6b14f7",
-  "asset": "resources/riichi_audio/riichi_declare.wav",
-  "active_window_seconds": [
-    0.42,
-    2.4500416666666665
-  ]
+  "peak": 0.468994140625,
+  "packaged_sha256": "b7d311efa6c465396efdfd0325be2569fea7dfdeddcb0c378a8005f937c1a1a0"
 }

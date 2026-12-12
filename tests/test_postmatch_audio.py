@@ -1,5 +1,7 @@
 """Verify audio duration, cue placement, headroom and silent/error transport."""
 from array import array
+from hashlib import sha256
+import json
 import math
 from pathlib import Path
 import sys
@@ -50,6 +52,25 @@ class PostMatchAudioTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.directory.cleanup()
+
+    def test_bundled_effects_match_manifest_and_survive_mono_downmix(self):
+        manifest = json.loads((audio.ASSET_DIR/'sources.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(manifest), {cue.name for cue in audio.sound_cues()})
+        for cue in audio.sound_cues():
+            with self.subTest(cue=cue.name):
+                entry = manifest[cue.name]
+                path = audio.ASSET_DIR/(cue.name+'.wav')
+                self.assertEqual(sha256(path.read_bytes()).hexdigest(), entry['packaged_sha256'])
+                self.assertEqual(entry['runtime_gain_db'], cue.gain_db)
+                samples = audio._pcm(path)
+                self.assertEqual(len(samples), entry['sample_frames'] * audio.CHANNELS)
+                self.assertEqual(entry['sample_frames'] / audio.SAMPLE_RATE, entry['duration_seconds'])
+                self.assertEqual(list(samples[:2] + samples[-2:]), [0, 0, 0, 0])
+                peak = max(map(abs, samples)) / 32768
+                self.assertEqual(peak, entry['peak'])
+                self.assertLessEqual(peak, audio.EFFECT_PEAK_LIMIT)
+                # Keep more energy in the mono sum than in the stereo difference.
+                self.assertGreater(sum(left * right for left, right in zip(samples[::2], samples[1::2])), 0)
 
     def test_complete_holds_have_the_requested_length_and_extra_fade(self):
         self.assertEqual(self.parameters[:3], (2, 2, 48000))

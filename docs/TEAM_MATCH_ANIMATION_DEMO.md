@@ -28,4 +28,4 @@ $demoDir = "previews/latest/programme"
 .\.venv\Scripts\python.exe tests/build_ml_programme_viewer.py --output-dir $demoDir
 ```
 
-播放器和成片位于同一个输出目录。离线核验同时检查点数、pt、场次归档、音频时点以及从单个演示 JSON 恢复素材。示例 Logo 和合成音效由项目提供。演示肖像及自选音乐按各自来源的使用条件处理。[素材来源与许可](ORIGINAL_THIRD_PARTY_NOTICES.md)
+播放器和成片位于同一个输出目录。离线核验同时检查点数、pt、场次归档、音频时点以及从单个演示 JSON 恢复素材。示例 Logo 和播出音效由项目提供。演示肖像及自选音乐按各自来源的使用条件处理。[素材来源与许可](ORIGINAL_THIRD_PARTY_NOTICES.md)

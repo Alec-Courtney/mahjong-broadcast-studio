@@ -49,7 +49,7 @@ SOFTWARE.
 
 ## 音效和用户导入媒体
 
-随程序提供的立直、赛后连播音效为项目合成 WAV，各音效的制作记录和校验值均随仓库保留。用户可在赛事设置中选择有权使用的音乐、照片和其他媒体。[立直合成音效](../resources/riichi_audio/README.md) · [赛后合成音效](../resources/postmatch_audio/README.md)
+立直音效由现场录音剪辑而成。赛后音效使用项目已有素材、参考录音中分离的声音及合成声。仓库保留了各段的来源和校验值。用户可在赛事设置中选择有权使用的音乐、照片和其他媒体。[立直音效](../resources/riichi_audio/README.md) · [赛后音效](../resources/postmatch_audio/README.md)
 
 ## 可选集成
 

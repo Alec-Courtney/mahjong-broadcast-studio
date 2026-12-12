@@ -11,6 +11,7 @@ from unittest.mock import patch
 import wave
 
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
+from postmatch_audio import MUSIC_HEADROOM_GAIN
 from riichi_audio import RIICHI_SOUND_DURATION,RIICHI_SOUND_PATH,RiichiAudio,prepare_riichi_sound
 
 
@@ -39,7 +40,9 @@ class RiichiAudioTests(unittest.TestCase):
         self.assertGreater(max(abs(value) for value in active[::2]),1000)
         self.assertEqual(active[::2],active[1::2])
         self.assertEqual(max(abs(value) for value in samples[round(end*48000)*2:]),0)
-        self.assertLess(max(abs(value) for value in samples),32767)
+        peak = max(map(abs, samples)) / 32768
+        self.assertEqual(peak, metadata['peak'])
+        self.assertLessEqual(peak * RiichiAudio().volume + MUSIC_HEADROOM_GAIN, .95)
 
     def test_prepared_volume_is_exact_and_cache_is_reused_without_device_access(self):
         with tempfile.TemporaryDirectory(prefix='tmp-riichi-audio-',dir=ROOT/'tests') as temporary:
