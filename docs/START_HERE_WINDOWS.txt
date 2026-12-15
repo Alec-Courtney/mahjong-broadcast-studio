@@ -1,7 +1,7 @@
-Mahjong Broadcast Studio 0.1.4-preview
+Mahjong Broadcast Studio 0.1.5-preview
 
 简体中文
-本版优化小屏导播台缩放、选手分数输入、独立逐局收支窗口和宝牌框留白。详见 docs/releases/v0.1.4-preview.md。
+团队积分赛支持自定义轮名、手动晋级、折半带分和历轮榜单回看。个人榜新增素点，优化赛事工作台、导播台操作、播出效果和音效。详见 docs/releases/v0.1.5-preview.md。
 1. 解压整个 Windows ZIP 到有写入权限的个人文件夹。
 2. 双击 MahjongOverlayStudio.exe。保留同目录的 _internal 文件夹。
 3. 点击「赛事管理 → 赛事库」，选择「【演示】M.League 团队积分赛」并点击「打开选中赛事」。

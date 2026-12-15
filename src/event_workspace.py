@@ -23,6 +23,8 @@ from event_roster import PLAYER_STATUSES, selected_profile
 from event_teams import DEFAULT_COLOR, assigned_team_id, assign_team, is_rgb_color, known_teams, player_color
 from i18n import get_language, signals, tr
 import ranking_reports as reports
+import team_rounds
+from team_round_controls import AdvanceDialog, CutoffDelegate, load_rounds
 import event_schedule as schedule
 from bracket_artwork import render_bracket
 
@@ -219,7 +221,7 @@ class ResultEntryDialog(QDialog):
             from ranking_order import match_seats
             sources=match_seats(record) or [r['id'] for r in record['results']]
         else:
-            roster=[p for p in roster if not p.get('hidden')]
+            roster=team_rounds.available_players(self.model.state)
             sources=([p['id'] for p in roster]+[None]*4)[:4]
         scores={r['id']:r['score'] for r in record['results']} if record else {}
         for i in range(4):
@@ -638,7 +640,7 @@ class EventWorkspaceDialog(SettingsWindow):
         form.addRow('设置来源',row(self.settings_source,button('选择设置文件',self.choose_event_template)))
         page.addLayout(form)
         create=button('新建并打开赛事',self.create_event);create.setObjectName('primary');page.addLayout(row(create,1));page.addWidget(note('比赛类型创建后固定。设置来源可以选已有赛事或设置文件，新赛事从默认四席开始。'))
-        page.addWidget(note('团队积分赛：个人榜＋团队榜，晋级名额按队伍计算。个人积分赛：全员积分榜，晋级名额按选手计算。个人淘汰赛：每桌独立设置晋级人数。'));page.addStretch()
+        page.addWidget(note('团队积分赛可在「排名与结果」设置晋级线、手动选择晋级队伍并回看各轮榜单。个人积分赛按选手积分排名。个人淘汰赛每桌独立设置晋级人数。'));page.addStretch()
     def refresh_library(self):
         values=self.store.list_events();self.library_events={event['id']:event for event in values}
         source=self.settings_source.currentData()
@@ -828,8 +830,12 @@ class EventWorkspaceDialog(SettingsWindow):
             kiriageMangan=self.kiriage.isChecked(),kazoeYakuman=self.kazoe.isChecked())
     def load_general(self):
         event=self.model.event;config=self.model.state['broadcast']['config'];self.event_name.setText(event['name']);selected(self.event_kind,event['kind'])
-        self.event_kind.setEnabled(False);self.planned_games_label.setText('每队计划场次' if event['kind']=='team_league' else '每人计划场次');self.advance_count_label.setText('积分榜晋级队数' if event['kind']=='team_league' else '积分榜晋级人数')
+        self.event_kind.setEnabled(False);self.planned_games_label.setText('每队计划场次' if event['kind']=='team_league' else '每人计划场次')
+        self.advance_count_label.setText('晋级条件试算队数' if event['kind']=='team_league' else '积分榜晋级人数')
+        self.advance_count.setSpecialValueText('沿用导播台设置' if event['kind']=='team_league' else '不设晋级线')
         knockout=event['kind']=='individual_knockout';self.advance_count.setEnabled(not knockout);self.advance_count.setToolTip('淘汰赛在每桌赛程中设置晋级人数。' if knockout else '与详细晋级条件使用同一名额；0 表示不标示积分榜晋级线。')
+        if event['kind']=='team_league':
+            self.advance_count.setToolTip('用于导播台晋级条件试算。榜单晋级线和手动晋级名单在「排名与结果」设置。')
         self.total_games.setValue(event.get('planned_games',0));self.advance_count.setValue(event.get('qualification_count',0));self.start_points.setValue(config['start_points']);self.return_points.setValue(config['return_points'])
         for widget,value in zip(self.uma,config['uma']):widget.setValue(value)
         self.oka.setChecked(config['oka_enabled']);selected(self.tie,config['tie_break']);selected(self.riichi_payment,self.model.settings.get('riichi_payment_mode','immediate'));self.kiriage.setChecked(self.model.state['rules']['kiriageMangan']);self.kazoe.setChecked(self.model.state['rules']['kazoeYakuman'])
@@ -1275,13 +1281,16 @@ class EventWorkspaceDialog(SettingsWindow):
         from broadcast_console import seat_choice_entries, update_seat_availability
         team_event = self.is_team_event()
         self.seat_profiles={p['id']:p for p in self.model.state['broadcast']['roster']}
-        actual=[p['id'] if not self.seat_profiles[p['id']].get('hidden') else None
+        profiles = team_rounds.available_players(self.model.state)
+        available = {p['id'] for p in profiles}
+        actual=[p['id'] if p['id'] in available else None
                 for p in self.model.state['players']]
         seats=[w.currentData() for w in self.table_seats]
         if not preserve_draft or seats==getattr(self,'loaded_table_seats',None):seats=actual
         if not preserve_draft:self.seat_team_filters=[None]*4
         teams = known_teams(self.model.state, self.model.event) if team_event else {}
-        profiles = self.seat_profiles.values()
+        active = team_rounds.active_teams(self.model.state)
+        if active is not None:teams = {k:v for k,v in teams.items() if k in active}
         if team_event:
             profiles = [dict(player,team=teams.get(assigned_team_id(player),{}).get('name',''))
                         for player in profiles]
@@ -1348,7 +1357,8 @@ class EventWorkspaceDialog(SettingsWindow):
         record=next((match for match in matches if match['id']==state['id'] and match.get('committed')),None)
         committed=record is not None
         count=sum(bool(match.get('committed')) for match in matches)
-        if committed:message='本半庄积分已计入当前赛事；可选择下一半庄四席。'
+        if team_rounds.table_already_counted(state):message='导播台仍显示上一轮的终局。请为本轮选择四席并开始新半庄。'
+        elif committed:message='本半庄积分已计入当前赛事；可选择下一半庄四席。'
         elif finished and state['broadcast'].get('result_discarded'):message='本半庄记录已删除；可开始下一半庄，也可重新记录本半庄积分。'
         elif finished:message='本半庄已结束，请核对最终持点并记录积分，再开始下一半庄。'
         else:message='本半庄进行中；完成终局结算后，可在这里记录赛事积分。'
@@ -1598,11 +1608,24 @@ class EventWorkspaceDialog(SettingsWindow):
         self.run(save)
     def build_reports(self):
         page=self.page();self.report_mode=choice([('个人积分榜','individual'),('团队积分榜','team')]);self.report_mode.activated.connect(self.refresh_reports)
+        self.round_bar=QWidget()
+        self.report_round=QComboBox()
+        self.report_round.setMaximumWidth(220)
+        self.report_round.currentIndexChanged.connect(self.change_report_round)
+        self.rename_round_button=button('修改轮名',self.rename_round)
+        self.cutoff_button=button('设置晋级线', self.set_team_cutoff)
+        self.advance_button=button('手动选择晋级队伍', self.advance_teams)
+        self.reopen_button=button('撤回晋级', self.reopen_round)
+        controls=row('榜单轮次',self.report_round,self.rename_round_button,self.cutoff_button,self.advance_button,self.reopen_button,1)
+        controls.setContentsMargins(0,0,0,0)
+        self.round_bar.setLayout(controls)
+        page.addWidget(self.round_bar)
         self.report_preview_button=button('放大彩色预览',self.preview_report);self.report_preview_button.setObjectName('primary')
         page.addLayout(row(self.report_mode,self.report_preview_button,button('调整显示列',self.edit_columns),button('刷新榜单',lambda:self.refresh_reports(force=True)),1))
         self.report_preset=choice([('赛事成绩','results'),('ML 完整数据','ml'),('技术统计','technical')]);page.addLayout(row('个人榜预设',self.report_preset,button('应用预设',self.apply_report_preset),1))
         self.report_table=table([]);self.report_table.setProperty('i18n_literal',True);self.report_table.setMinimumHeight(300);self.report_table.horizontalHeader().setSectionsMovable(True);self.report_table.horizontalHeader().sectionMoved.connect(self.column_moved);self.report_table.horizontalHeader().sectionDoubleClicked.connect(self.rename_header);page.addWidget(self.report_table,1)
         self.report_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.report_table.setItemDelegate(CutoffDelegate(self.report_table))
         self.report_table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.report_table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.report_page = 1
@@ -1612,12 +1635,59 @@ class EventWorkspaceDialog(SettingsWindow):
         self.report_page_label.setProperty('i18n_literal', True)
         page.addLayout(row(button('导出完整榜单图片',self.export_png),button('导出彩色 Excel',self.export_xlsx),button('播出当前榜',self.show_report),1))
         page.addLayout(row(self.report_previous, self.report_page_label, self.report_next, 1))
-        page.addLayout(row(button('补录其他桌成绩',self.manual_result),
+        self.manual_result_button=button('补录其他桌成绩',lambda:self.manual_result())
+        page.addLayout(row(self.manual_result_button,
             button('查看历史成绩', lambda: self.show_event_history()),1))
         self.team_results_button=button('选择半庄生成队伍结果图',self.show_team_results)
         page.addLayout(row(self.team_results_button,1))
         self.report_notes=QLabel();self.report_notes.setWordWrap(True);self.report_notes.setProperty('i18n_literal',True);self.report_notes.setObjectName('muted');page.addWidget(self.report_notes)
         page.addWidget(note('放大彩色预览支持缩放和翻页。拖动表头调整顺序，双击表头修改名称。列设置和表头名称随赛事保存。团队 Excel 包含两张榜，图片导出为当前榜单的整张 PNG。'));page.addStretch()
+    def change_report_round(self,*_):
+        self.report_page=1
+        self.refresh_reports()
+
+    def rename_round(self):
+        event=self.model.event
+        number=self.report_round.currentData()
+        if event['kind']!='team_league' or number is None:return
+        value,ok=QInputDialog.getText(self,'修改轮名',
+            f'第 {number} 轮名称（最多 {team_rounds.NAME_LIMIT} 字，留空恢复「{team_rounds.default_name(number)}」）',
+            text=team_rounds.round_name(event,number))
+        if ok and event==self.model.event:
+            names=team_rounds.renamed(event,number,value)
+            self.run(lambda:self.store.update(team_round_names=names),'轮次名称已更新')
+
+    def set_team_cutoff(self):
+        event=self.model.event
+        maximum=min(200, max(0,len(reports.active_team_rows(self.model.state,event))-1))
+        if not maximum:
+            self.status.setText('请先在名册中配置至少两支队伍')
+            return
+        value,ok=QInputDialog.getInt(self,'团队榜晋级线','在第几名下方画线？0 表示关闭。\n分差按本队积分减去该名次的积分计算，晋级名单另行勾选。',
+                                     min(team_rounds.cutoff(event),maximum),0,maximum)
+        if not ok:return
+        def save():
+            self.store.update(**team_rounds.cutoff_patch(event,value))
+            self.preview_report_mode('team')
+        self.run(save,'本轮团队榜晋级线已更新')
+
+    def advance_teams(self):
+        if {'general','teams','roster'}.intersection(self.dirty_sections()):
+            self.status.setText('请先保存赛事规则、队伍和名册的修改，再选择晋级队伍')
+            return
+        dialog=AdvanceDialog(self)
+        try:
+            if dialog.exec()==QDialog.DialogCode.Accepted:
+                self.preview_report_mode('team')
+                self.status.setText('已进入下一轮。请在「名册与场次」选择四席并开始新半庄。')
+        finally:dialog.deleteLater()
+
+    def reopen_round(self):
+        if QMessageBox.question(self,'撤回晋级','返回上一轮并恢复该轮晋级线和计划场次？已录成绩保留。',
+                                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+            self.run(lambda:team_rounds.reopen(self.model),'已返回上一轮，可重新勾选晋级队伍')
+
     def refresh_reports(self,*_,force=False):
         event = self.model.event
         if not event:return
@@ -1633,22 +1703,34 @@ class EventWorkspaceDialog(SettingsWindow):
 
         state = self.model.state
         broadcast = state['broadcast']
-        source = (event, broadcast['roster'], broadcast.get('teams',{}), tuple(reports.confirmed_matches(state)))
+        self.round_bar.setVisible(is_team)
+        load_rounds(self.report_round,state,event)
+        number=self.report_round.currentData()
+        current=number==team_rounds.current_number(state)
+        self.manual_result_button.setEnabled(current)
+        self.manual_result_button.setToolTip('' if current else '请切回当前轮次再补录成绩')
+        self.advance_button.setEnabled(current)
+        self.reopen_button.setVisible(current and number>1)
+        self.cutoff_button.setEnabled(current)
+        line=team_rounds.cutoff(event) if current else broadcast['team_rounds'][number-1]['settings']['team_cutoff']
+        self.cutoff_button.setText(f'晋级线 · 第 {line} 名后' if line else '设置晋级线' if current else '未设晋级线')
+        source = (event, broadcast['roster'], broadcast.get('teams',{}), tuple(reports.confirmed_matches(state)),number, broadcast.get('team_rounds'))
         if source != self._report_source:
             # Archive records are immutable and shared by live table snapshots.
-            self._report_source = (*copy.deepcopy(source[:3]), source[3])
+            self._report_source = (*copy.deepcopy(source[:3]), *source[3:])
             self._reports.clear()
         if force or mode not in self._reports:
-            self._reports[mode] = reports.report(state,event,mode)
+            self._reports[mode] = reports.report(state,event,mode,round_number=number)
         data = self._reports[mode]
         if data is not self.report_data:
             if self.report_data and (mode != self.report_data['mode']
-                    or event['id'] != self.report_data['event']['id']):
+                    or number != self.report_data['round_number'] or event['id'] != self.report_data['event']['id']):
                 self.report_page = 1
             self.populate_report_table(data)
             self.report_data = data
         self.update_report_output()
     def populate_report_table(self,data):
+        self.report_table.setProperty('cutoff',data['cutoff'])
         header=self.report_table.horizontalHeader()
         self.report_table.setUpdatesEnabled(False)
         try:
@@ -1698,6 +1780,7 @@ class EventWorkspaceDialog(SettingsWindow):
             self.report_preview=RankingPreviewWindow(self)
             if getattr(self.main,'language_controller',None):self.main.language_controller.track(self.report_preview)
             self.report_preview.mode_requested.connect(self.preview_report_mode)
+            self.report_preview.round_requested.connect(lambda number:self.report_round.setCurrentIndex(self.report_round.findData(number)))
             self.report_preview.page_requested.connect(self.set_report_page)
             self.report_preview.refresh_requested.connect(lambda:self.refresh_reports(force=True))
             self.report_preview.export_requested.connect(self.export_png)
@@ -1732,12 +1815,18 @@ class EventWorkspaceDialog(SettingsWindow):
         dialog=EventHistoryDialog(self,self.model.state,self.model.event,select_matches=True)
         try:dialog.exec()
         finally:dialog.deleteLater()
+    def report_filename(self):
+        name=safe_name(self.model.event['name'])
+        if not self.is_team_event():return name
+        number=self.report_round.currentData()
+        return name+'-'+safe_name(team_rounds.round_name(self.model.event,number))
     def export_xlsx(self):
-        path,_=QFileDialog.getSaveFileName(self,'导出彩色 Excel',str(self.export_dir()/(safe_name(self.model.event['name'])+'-积分榜.xlsx')),'Excel (*.xlsx)')
-        if path:self.run(lambda:reports.export_xlsx(self.model.state,self.model.event,path),'彩色 Excel 已导出')
+        path,_=QFileDialog.getSaveFileName(self,'导出彩色 Excel',str(self.export_dir()/(self.report_filename()+'-积分榜.xlsx')),'Excel (*.xlsx)')
+        if path:self.run(lambda:reports.export_xlsx(self.model.state,self.model.event,path,round_number=self.report_round.currentData()),'彩色 Excel 已导出')
     def export_png(self):
-        path,_=QFileDialog.getSaveFileName(self,'导出榜单图片',str(self.export_dir()/(safe_name(self.model.event['name'])+'-'+self.report_mode.currentData()+'.png')),'PNG (*.png)')
-        if path:self.run(lambda:reports.export_png(reports.report(self.model.state,self.model.event,self.report_mode.currentData()),path),'完整榜单图片已导出')
+        self.refresh_reports()
+        path,_=QFileDialog.getSaveFileName(self,'导出榜单图片',str(self.export_dir()/(self.report_filename()+'-'+self.report_mode.currentData()+'.png')),'PNG (*.png)')
+        if path:self.run(lambda:reports.export_png(self.report_data,path),'完整榜单图片已导出')
     def output_window(self):
         if not getattr(self,'output',None):self.output=ReportOutputWindow(self)
         return self.output
@@ -1895,7 +1984,7 @@ class EventWorkspaceDialog(SettingsWindow):
             old, new = before['broadcast'], after['broadcast']
             roster_changed = (old['roster'] != new['roster'] or old.get('teams') != new.get('teams')
                               or old['config'].get('team_baselines') != new['config'].get('team_baselines'))
-            match_started=kind in ('new_match','start_match')
+            match_started=kind in ('new_match','start_match','team_round')
             seats_changed=[p['id'] for p in before['players']] != [p['id'] for p in after['players']]
             if roster_changed or match_started or seats_changed:
                 self.load_table_seats(preserve_draft=not match_started)

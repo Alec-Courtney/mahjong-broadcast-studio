@@ -8,11 +8,11 @@ A Windows desktop app for riichi mahjong broadcasts and OBS overlays, built with
 
 ### Download the Windows installer
 
-**[Download the 0.1.4-preview installer](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.4-preview/MahjongOverlayStudio-0.1.4-preview-Setup.exe)** · [Update ZIP](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.4-preview/Mahjong-Broadcast-Studio-0.1.4-preview-Update.zip) · [Release notes (Chinese)](docs/releases/v0.1.4-preview.md)
+**[Download the 0.1.5-preview installer](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.5-preview/MahjongOverlayStudio-0.1.5-preview-Setup.exe)** · [Update ZIP](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.5-preview/Mahjong-Broadcast-Studio-0.1.5-preview-Update.zip) · [Release notes (Chinese)](docs/releases/v0.1.5-preview.md)
 
 Run the installer to install or update the app. When updating, exit the app after the broadcast and confirm that the installer has selected the existing folder. The update preserves events, scores, media, and settings.
 
-This preview improves the desk on small screens. Text, controls and spacing scale together. Player scores are typed directly. Hand history opens in a separate window and includes the latest hand in the list. Dora panel padding adapts to the panel height.
+Team leagues now support custom round names, a visible qualification line, manual advancement and historical standings. Advancing teams carry over half their points. Individual standings now include raw scores. This preview also improves the event workspace, live controls, broadcast visuals and sound effects.
 
 ### Run from source
 

@@ -8,11 +8,11 @@
 
 ### Windows インストーラーをダウンロード
 
-**[0.1.4-preview インストーラー](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.4-preview/MahjongOverlayStudio-0.1.4-preview-Setup.exe)** · [更新用 ZIP](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.4-preview/Mahjong-Broadcast-Studio-0.1.4-preview-Update.zip) · [変更点の詳細（中国語）](docs/releases/v0.1.4-preview.md)
+**[0.1.5-preview インストーラー](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.5-preview/MahjongOverlayStudio-0.1.5-preview-Setup.exe)** · [更新用 ZIP](https://github.com/Alec-Courtney/mahjong-broadcast-studio/releases/download/v0.1.5-preview/Mahjong-Broadcast-Studio-0.1.5-preview-Update.zip) · [変更点の詳細（中国語）](docs/releases/v0.1.5-preview.md)
 
 インストーラーで新規インストールまたは更新ができます。更新する場合は配信を終了してアプリを閉じ、既存のインストール先を確認してください。大会、成績、素材、設定は引き継がれます。
 
-小さい画面での操作性を改善しました。文字、ボタン、余白をまとめて拡大縮小できます。選手の点数は直接入力します。局ごとの収支は独立したウィンドウに表示され、最新の局も一覧に含まれます。ドラ表示の余白はパネルの高さに合わせて調整されます。
+チーム戦でラウンド名の変更、通過ラインの表示、進出チームの手動選択、過去の順位表の閲覧ができるようになりました。進出チームはポイントの半分を持ち越します。個人順位表に素点を追加し、大会管理画面、配信操作、演出と効果音も改善しました。
 
 ### ソースから起動
 

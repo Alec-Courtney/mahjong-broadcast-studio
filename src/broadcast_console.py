@@ -728,7 +728,8 @@ class BroadcastDialog(SettingsWindow):
  def refresh_seat_choices(self,*_):
   if self.loading:return
   entries=[dict(name=self.roster_item(i,0),team=self.roster_item(i,1),id=self.roster.item(i,0).data(Qt.ItemDataRole.UserRole)) for i in range(self.roster.rowCount()) if self.roster.item(i,0)]
-  hidden={p['id'] for p in self.model.state['broadcast']['roster'] if p.get('hidden')}
+  from team_rounds import available_players
+  hidden=self.loaded_roster_ids-{p['id'] for p in available_players(self.model.state)}
   entries=[entry for entry in entries if entry['id'] not in hidden]
   fill_seat_choices(self.seats,entries,[w.currentData() for w in self.seats])
  def collect_roster(self):
@@ -791,7 +792,8 @@ class BroadcastDialog(SettingsWindow):
   self.roster_original={p['id']:copy.deepcopy(p) for p in roster}
   for player in roster:
    self.append_roster(player);self.append_baseline(player)
-  fill_seat_choices(self.seats,roster,self.loaded_seat_ids)
+  from team_rounds import available_players
+  fill_seat_choices(self.seats,available_players(self.model.state),self.loaded_seat_ids)
   self.loaded_seat_choices=[w.currentData() for w in self.seats]
   self.loading=loading;self.mark_saved('roster')
  def build_qualification(self):
@@ -876,7 +878,7 @@ class BroadcastDialog(SettingsWindow):
     save_configuration(self.model,state,event)
    self._refresh_config_draft('qualification')
    self.refresh_conditions()
-  self.run(save,'晋级设置已保存；积分榜与条件试算使用同一晋级名额')
+  self.run(save,'晋级条件试算设置已保存')
  def build_commentary(self):
   page=self.page('术语解释')
   favorites=QGroupBox('常用术语');favorite_layout=QVBoxLayout(favorites);self.quick_terms=self.create_quick_terms_widget(favorites);favorite_layout.addWidget(self.quick_terms);favorite_layout.addLayout(row(button('按钮布局',self.edit_term_buttons),1));page.addWidget(favorites)
@@ -1260,7 +1262,7 @@ class BroadcastDialog(SettingsWindow):
    if [(p['id'],p['name']) for p in before['players']]!=[(p['id'],p['name']) for p in after['players']] and 'qualification' not in dirty:
     self.load_qualification_players();self._capture_config_draft('qualification');self.mark_saved('qualification')
   elif len(_)>2 and _[2] in ('new_match','start_match') and [p['id'] for p in self.model.state['players']]!=self.loaded_seat_ids:self.reload();return
-  elif len(_)>2 and _[2]=='roster_management':
+  elif len(_)>2 and _[2] in ('roster_management','team_round'):
    if 'roster' in self.dirty_sections():self.refresh_seat_choices()
    else:self.reload_roster()
   self.refresh_live()

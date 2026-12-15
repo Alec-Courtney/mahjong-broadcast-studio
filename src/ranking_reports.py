@@ -12,8 +12,11 @@ from event_teams import is_rgb_color
 from ranking_schema import (COLUMNS, PERSONAL, TEAM, ML_TECH, TECH, default_columns,
     preset_columns, allowed_columns, columns, validate_columns, validate_headers, validate_baseline)
 from ranking_order import ScoreTimeline, match_seats, team_identity as team_id
+import team_rounds
 
 REPORT_PAGE_SIZE = 36
+ELIMINATED_FILL = '#e1e4e7'
+ELIMINATED_TEXT = '#616970'
 
 
 def confirmed_matches(state):
@@ -65,12 +68,14 @@ def report_row_fill(data, row, index=0):
 
 
 def report_cell_fill(data, row, key, index=0):
+    if row.get('eliminated_round'):return ELIMINATED_FILL
     if data.get('mode') in ('individual', 'team') and key == 'team' and row.get('team'):
         return row_team_color(row)
     return report_row_fill(data, row, index)
 
 
 def report_cell_color(data, row, key):
+    if row.get('eliminated_round'):return ELIMINATED_TEXT
     if data.get('mode') in ('individual', 'team') and key == 'team' and row.get('team'):
         from PySide6.QtGui import QColor
         color = QColor(row_team_color(row))
@@ -90,6 +95,10 @@ def style_table_item(cell, data, row, key, index=0):
     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
     cell.setBackground(QColor(report_cell_fill(data, row, key, index)))
     cell.setForeground(QColor(report_cell_color(data, row, key)))
+    if row.get('eliminated_round'):
+        name=team_rounds.round_name(data['event'],row['eliminated_round'])
+        cell.setToolTip(f"{name}淘汰，保留该轮成绩")
+        return
     if key in ('games', 'planned', 'remaining', 'progress'):
         planned = row.get('planned', 0)
         cell.setToolTip(f"已打 {row['played']} 场 / 计划 {planned} 场，剩余 {row['remaining']} 场"
@@ -116,6 +125,8 @@ def recorded_opening_scores(match):
 
 
 def individual_rows(state, event):
+    original = state
+    state, event = team_rounds.scoring_view(state, event)
     rows = {}
     teams = state['broadcast'].get('teams', {})
     for player in state['broadcast']['roster']:
@@ -126,7 +137,7 @@ def individual_rows(state, event):
             team_id=team_id(player), color=team.get('color', player.get('color', '#377e72')), hidden=player.get('hidden', False),
             points=float(player.get('base_points', 0)), played=player.get('games', 0),
             counts=counts, max_score=baseline.get('max_score'), status=player.get('status', 'active'),
-            raw_points=None)
+            raw_points=0 if 'round_teams' in state['broadcast'] else None)
     ledger = ScoreTimeline(rows.values())
     for match in confirmed_matches(state):
         ledger.record(match)
@@ -143,7 +154,7 @@ def individual_rows(state, event):
                 opening = opening_scores.get(result['id'], start_points)
                 if type(opening) in (int, float) and math.isfinite(opening):
                     row['raw_points'] = (row['raw_points'] or 0) + score - opening
-    technical=technical_rows(state)
+    technical=technical_rows(original)
     for row in rows.values():
         row.update(technical[row['id']])
         if row['raw_points'] is not None:
@@ -205,7 +216,8 @@ def technical_rows(state):
     return rows
 
 
-def team_rows(state, event):
+def active_team_rows(state, event):
+    state, event = team_rounds.scoring_view(state, event)
     teams = {}
     registered = state['broadcast'].get('teams', {})
     roster = state['broadcast']['roster']
@@ -236,7 +248,9 @@ def team_rows(state, event):
             teams[identity]['played'] += 1
         for result in match['results']:
             teams[team_id(result)]['counts'][result['rank'] - 1] += 1
-    ranked = ledger.ranked(teams.values()); count = event.get('qualification_count', 0)
+    active = set(state['broadcast'].get('round_teams', teams))
+    ranked = ledger.ranked([t for i,t in teams.items() if i in active])
+    count = team_rounds.cutoff(event)
     cutoff = ranked[count - 1]['points'] if 0 < count < len(ranked) else None
     for row in ranked:
         apply_plan(row, event, 'team')
@@ -248,8 +262,25 @@ def team_rows(state, event):
     return ranked
 
 
-def report(state, event, mode='individual'):
+def team_rows(state, event):
+    """Show the competing field first, then eliminated teams in final placement order."""
+    rows = active_team_rows(state, event)
+    rounds = state['broadcast'].get('team_rounds', [])
+    for number in range(len(rounds), 0, -1):
+        advanced = set(rounds[number-1]['advanced'])
+        previous, settings = team_rounds.historical_view(state, event, number)
+        for row in active_team_rows(previous, settings):
+            if row['id'] not in advanced:
+                rows.append(dict(row, rank=len(rows)+1, eliminated_round=number,
+                                 leader_gap=None, cutoff_gap=None))
+    return rows
+
+
+def report(state, event, mode='individual', *, round_number=None):
     if mode == 'team' and event.get('kind') != 'team_league':raise ValueError('个人赛事只有个人积分榜')
+    current = team_rounds.current_number(state)
+    state, event = team_rounds.historical_view(state, event, round_number)
+    number = round_number or current
     rows = team_rows(state, event) if mode == 'team' else individual_rows(state, event)
     report_columns = columns(event, mode)
     raw_points_notes = ['素点按已确认半庄累计，每场为（最终持点 − 该场起始持点）÷ 1000，不含顺位分、头名奖励和积分判罚。缺少起始或最终持点的场次不计。'] if 'raw_points' in report_columns else []
@@ -257,10 +288,28 @@ def report(state, event, mode='individual'):
     if mode!='team' and any(k in TECH for k in report_columns):
         technical_notes=['技术比率仅按已确认半庄的已知结算局及可靠历史基数；暗杠不计副露，平均打点含本场、不含供托。',
             '扩展交叉指标只按逐局明细统计；只补录最终持点的半庄没有逐局技术数据。']
-        technical_notes += [f"技术统计覆盖：{r['name']}，已知 {r['hands'] or 0} 局；有逐局明细 {r['technical_matches']}/{r['played']} 场。" for r in rows if r['technical_matches']<r['played']]
-    return dict(title=event['name'] + (' · 团队积分榜' if mode == 'team' else ' · 个人积分榜'),
+        if number == 1:
+            technical_notes += [f"技术统计覆盖：{r['name']}，已知 {r['hands'] or 0} 局；有逐局明细 {r['technical_matches']}/{r['played']} 场。" for r in rows if r['technical_matches']<r['played']]
+    line = team_rounds.cutoff(event) if mode == 'team' else 0
+    competing = sum(not r.get('eliminated_round') for r in rows)
+    if not 0 < line < competing:line = 0
+    round_notes = []
+    if line:
+        round_notes.append(f'晋级线在第 {line} 名下方。距晋级线 = 本队积分 − 第 {line} 名积分，晋级名单手动选择。')
+    if competing < len(rows):
+        round_notes.append('灰色为已淘汰队伍，保留出局时的成绩，不参与本轮排名和分差计算。')
+    if number > 1:
+        round_notes.append('队伍带入上轮积分的一半。场次、顺位和个人成绩按本轮统计，技术数据累计至本轮。')
+    title = event['name']
+    if event.get('kind') == 'team_league':
+        title += ' · ' + team_rounds.round_name(event,number)
+    title += ' · 团队积分榜' if mode == 'team' else ' · 个人积分榜'
+    if number > 1 and technical_notes:
+        title += '（技术数据跨轮累计）'
+    return dict(title=title,
+        round_number=number, current_round=current, cutoff=line,
         mode=mode, columns=report_columns, rows=rows, event=copy.deepcopy(event),
-        notes=['仅统计已确认的半庄，积分已计入该半庄的生效判罚。'] + raw_points_notes + [
+        notes=round_notes + ['仅统计已确认的半庄，积分已计入该半庄的生效判罚。'] + raw_points_notes + [
                'Top率=1位/已知顺位场次；连对率=(1位+2位)/已知顺位场次；避四率=1−4位/已知顺位场次。',
                '平均顺位和比率按已知顺位统计，历史缺失不补造；最高分为半庄最终持点。',
                '累计积分同分时，先达到者在前。同一半庄达到同分时按席位顺序。',
@@ -277,6 +326,7 @@ def header(key, mode, event=None):
 
 def display(key, value):
     if value is None:return '—'
+    if key == 'cutoff_gap' and value > 0:return f'+{value:.1f}'
     kind = COLUMNS[key][2]
     if kind == 'percent':return f'{value:.1%}'
     if kind == 'average':return f'{value:.2f}'
@@ -364,6 +414,7 @@ def render_report(data, start=0, limit=40):
             text(header(key, data['mode'], data['event']), rect, layout['header_font'], wrap=True)
             x += col_width
         y = top+layout['header_height']
+        cutoff_y = None
         for index, (row, row_height) in enumerate(zip(rows, layout['heights'])):
             x = margin
             for key, col_width in zip(keys, layout['widths']):
@@ -375,6 +426,8 @@ def render_report(data, start=0, limit=40):
                      wrap=key in ('team', 'name'))
                 x += col_width
             y += row_height
+            if data.get('cutoff') and row.get('rank') == data['cutoff']:
+                cutoff_y = y
             painter.setPen(QPen(QColor('#929292'), .7))
             painter.drawLine(QLineF(margin, y, width-margin, y))
         bottom = y
@@ -390,6 +443,9 @@ def render_report(data, start=0, limit=40):
         painter.setPen(QPen(QColor('#222222'), 1.4))
         painter.drawLine(QLineF(margin, top+layout['header_height'], width-margin, top+layout['header_height']))
         painter.drawRect(QRectF(margin, top, width-2*margin, bottom-top))
+        if cutoff_y is not None:
+            painter.setPen(QPen(QColor('#d33130'), 4))
+            painter.drawLine(QLineF(margin, cutoff_y, width-margin, cutoff_y))
         if len(data['rows']) > len(rows):
             font = QFont(artwork.FONT); font.setPixelSize(18)
             text(f"{start+1 if rows else 0}–{start+len(rows)} / {len(data['rows'])}",
@@ -430,10 +486,10 @@ def _col(index):
     return value
 
 
-def export_xlsx(state, event, filename):
+def export_xlsx(state, event, filename, *, round_number=None):
     """Standard OOXML, no Excel installation or optional runtime dependency."""
-    reports = [report(state, event)]
-    if event['kind'] == 'team_league':reports.append(report(state, event, 'team'))
+    reports = [report(state, event, round_number=round_number)]
+    if event['kind'] == 'team_league':reports.append(report(state, event, 'team', round_number=round_number))
     if event['kind'] == 'individual_knockout' and event['bracket']['nodes']:reports.append(schedule_report(state,event))
     return _export_reports(reports,event,filename)
 
@@ -464,8 +520,8 @@ def schedule_report(state,event):
 def _export_reports(reports,event,filename):
     styles = []
     fills = ['FFFFFF','000000','1B604B','EDF3EF','E0F0E4','FFFFFF','F6E5AC','DFE8ED','EAD7C7','E5E5E5']
-    def style(fill=0, font=0, fmt=0, align='center'):
-        spec = (fill, font, fmt, align)
+    def style(fill=0, font=0, fmt=0, align='center', border=0):
+        spec = (fill, font, fmt, align, border)
         if spec not in styles:styles.append(spec)
         return styles.index(spec)
     style()
@@ -485,14 +541,16 @@ def _export_reports(reports,event,filename):
         body.append(f'<row r="4" ht="{header_height}" customHeight="1">' + ''.join(cell(f'{_col(i)}4', header(key,data['mode'],event),style(9,4) if ranking else style(2,1)) for i,key in enumerate(keys,1)) + '</row>')
         for row_index, entry in enumerate(data['rows'], 5):
             cells = []
+            border = int(bool(data.get('cutoff')) and entry.get('rank') == data['cutoff'])
             for col_index, key in enumerate(keys,1):
                 color = report_cell_fill(data, entry, key, row_index-5)[1:].upper()
                 if color not in fills[2:]:fills.append(color)
                 fill = fills.index(color, 2)
                 value = entry.get(key); kind = COLUMNS[key][2]
                 fmt = {'decimal':164,'average':165,'percent':166,'int':3,'score_average':164}.get(kind,0)
-                font = {'#b64444':3, '#111111':4, '#ffffff':5}.get(report_cell_color(data, entry, key), 0)
-                cells.append(cell(f'{_col(col_index)}{row_index}', value, style(fill,font,fmt)))
+                if entry.get('eliminated_round') and kind == 'decimal':fmt = 167
+                font = {'#b64444':3, '#111111':4, '#ffffff':5, ELIMINATED_TEXT:7}.get(report_cell_color(data, entry, key), 0)
+                cells.append(cell(f'{_col(col_index)}{row_index}', value, style(fill,font,fmt,border=border)))
             row_height=max(25,max((math.ceil(units(entry.get(k,''))/max(1,w-2))*16+8 for k,w in zip(keys,col_widths) if COLUMNS[k][2]=='text'),default=25))
             body.append(f'<row r="{row_index}" ht="{row_height}" customHeight="1">' + ''.join(cells) + '</row>')
         end = max(4, len(data['rows']) + 4)
@@ -507,12 +565,13 @@ def _export_reports(reports,event,filename):
             '<pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>'
             '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/></worksheet>')
     style_xml = ('<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0;[Red]-0.0;0.0"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts>'
-        '<fonts count="7">' + ''.join(f'<font><sz val="{size}"/><color rgb="FF{color}"/><name val="Microsoft YaHei"/>{"<b/>" if bold else ""}</font>' for size,color,bold in [(11,'203B34',False),(12,'FFFFFF',True),(10,'61746B',False),(11,'BC4141',False),(11,'111111',False),(11,'FFFFFF',False),(12,'111111',True)]) + '</fonts>'
+        '<numFmts count="4"><numFmt numFmtId="164" formatCode="0.0;[Red]-0.0;0.0"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="0.0%"/><numFmt numFmtId="167" formatCode="0.0"/></numFmts>'
+        '<fonts count="8">' + ''.join(f'<font><sz val="{size}"/><color rgb="FF{color}"/><name val="Microsoft YaHei"/>{"<b/>" if bold else ""}</font>' for size,color,bold in [(11,'203B34',False),(12,'FFFFFF',True),(10,'61746B',False),(11,'BC4141',False),(11,'111111',False),(11,'FFFFFF',False),(12,'111111',True),(11,ELIMINATED_TEXT[1:],False)]) + '</fonts>'
         f'<fills count="{len(fills)}">' + ''.join('<fill><patternFill patternType="none"/></fill>' if i==0 else '<fill><patternFill patternType="gray125"/></fill>' if i==1 else f'<fill><patternFill patternType="solid"><fgColor rgb="FF{color}"/><bgColor indexed="64"/></patternFill></fill>' for i,color in enumerate(fills)) + '</fills>'
-        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+        '<border><left/><right/><top/><bottom style="medium"><color rgb="FFD33130"/></bottom><diagonal/></border></borders>'
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        f'<cellXfs count="{len(styles)}">' + ''.join(f'<xf numFmtId="{fmt}" fontId="{font}" fillId="{fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1" applyAlignment="1"><alignment horizontal="{align}" vertical="center" wrapText="1"/></xf>' for fill,font,fmt,align in styles) + '</cellXfs>'
+        f'<cellXfs count="{len(styles)}">' + ''.join(f'<xf numFmtId="{fmt}" fontId="{font}" fillId="{fill}" borderId="{border}" xfId="0" applyBorder="1" applyNumberFormat="1" applyFill="1" applyAlignment="1"><alignment horizontal="{align}" vertical="center" wrapText="1"/></xf>' for fill,font,fmt,align,border in styles) + '</cellXfs>'
         '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
     names = [data.get('sheet_name') or ('团队积分榜' if data['mode']=='team' else '个人积分榜') for data in reports]
     content = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + ''.join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1,len(sheets)+1)) + '</Types>'

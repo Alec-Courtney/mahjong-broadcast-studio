@@ -18,6 +18,9 @@ def save_configuration(model, state, event, settings=None, *, clear_history=Fals
             raise ValueError('当前赛事已切换，请重新打开设置。')
         if event.get('kind') != model.event.get('kind'):
             raise ValueError('比赛类型在创建后不可修改，请新建赛事并选择所需类型')
+        if event['kind'] == 'team_league' and event.get('qualification_count') != model.event.get('qualification_count'):
+            # Older events shared the display line with the broadcast trial.
+            event.setdefault('team_cutoff', model.event.get('qualification_count', 0))
         if before['broadcast']['hands'] and before['phase'] != 'finished':
             rule_keys = ('returnPoints', 'uma', 'okaEnabled', 'tieBreak', 'kiriageMangan', 'kazoeYakuman')
             if any(before['rules'].get(key) != after['rules'].get(key) for key in rule_keys):

@@ -68,6 +68,12 @@ class MatchService:
         model = self.model
         if not model.state.get('lastResult'):
             raise ValueError('请先结算本局，再将本半庄计入赛事')
+        rounds = model.state['broadcast'].get('team_rounds')
+        if rounds:
+            from team_rounds import table_already_counted
+            if table_already_counted(model.state):
+                raise ValueError('该半庄已计入上一轮，请选择四席并开始新半庄')
+            require_visible_seats(model.state, [p['id'] for p in model.state['players']])
         model.update(lambda state: tournament.archive_match(state, True), 'commit_match')
         model.display_changed.emit()
 

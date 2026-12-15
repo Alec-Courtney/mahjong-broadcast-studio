@@ -79,6 +79,9 @@ def qualification_context(model):
     slots = event.get('qualification_count') if managed and event.get('kind') != 'individual_knockout' else 0
     slots = slots or config.get('qualification_slots', 2)
     unit = '队' if mode == 'team' else '名'
+    if mode == 'team' and managed:
+        return dict(mode=mode, slots=slots, locked=False, node=None,
+                    note='按本轮团队积分试算，包含未在当前桌出场的队伍。榜单晋级线和晋级名单在「排名与结果」手动设置。')
     return dict(mode=mode, slots=slots, locked=False, node=None,
                 note=f'按全赛事累计积分的前 N {unit}计算，包含未在当前桌出场的对手；当前四席分别显示和牌条件。')
 

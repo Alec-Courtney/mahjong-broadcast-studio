@@ -714,6 +714,16 @@ def _dynamic(value):
                 '半决赛晋级条件':'準決勝進出条件','决赛晋级条件':'決勝進出条件'}[value]
     stage = re.fullmatch(r'第(\d+)轮晋级条件', value)
     if stage:return f'第{stage[1]}ラウンド進出条件'
+    stage = re.fullmatch(r'第 (\d+) 轮(（当前）| · 手动选择晋级队伍)?', value)
+    if stage:
+        suffix = {None:'', '（当前）':'（現在）', ' · 手动选择晋级队伍':' · 進出チームを手動選択'}
+        return f'第{stage[1]}ラウンド'+suffix[stage[2]]
+    stage = re.fullmatch(r'确认进入第 (\d+) 轮', value)
+    if stage:return f'第{stage[1]}ラウンドへ進む'
+    stage = re.fullmatch(r'晋级线 · 第 (\d+) 名后', value)
+    if stage:return f'通過ライン · {stage[1]}位の下'
+    stage = re.fullmatch(r'已选 (\d+) 队', value)
+    if stage:return f'{stage[1]}チームを選択中'
     if ' / ' in value:
         parts=value.split(' / ')
         if all(part in _JA for part in parts):return ' / '.join(_JA[part] for part in parts)

@@ -17,9 +17,15 @@ def selected_profile(state, identity):
 
 
 def require_visible_seats(state, seats):
+    from team_rounds import active_teams
+    seats = set(seats)
     hidden = {p['id'] for p in state['broadcast']['roster'] if p.get('hidden')}
     if hidden.intersection(seats):
         raise ValueError('阵容含有已屏蔽选手，请改选或先恢复该选手')
+    active = active_teams(state)
+    if active is not None and any(p['id'] in seats and assigned_team_id(p) not in active
+                                  for p in state['broadcast']['roster']):
+        raise ValueError('请从本轮晋级队伍中选择四席')
 
 
 def removal_reasons(model, player):

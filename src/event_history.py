@@ -8,6 +8,7 @@ from event_results import recorded_time
 from i18n import tr
 import ranking_reports as reports
 from ui_widgets import button, choice, item, note, row, size_dialog, table
+from team_round_controls import CutoffDelegate, load_rounds
 
 
 class EventHistoryDialog(QDialog):
@@ -63,6 +64,12 @@ class EventHistoryDialog(QDialog):
             self.enable_match_selection()
         apply_theme(self, workspace.model.settings)
         self.model.changed.connect(self.reload_records)
+        self.model.display_changed.connect(self.refresh_round_names)
+
+    def refresh_round_names(self):
+        if self.is_current_event() and self.event_metadata.get('team_round_names') != self.model.event.get('team_round_names'):
+            self.event_metadata = self.model.event
+            self.show_ranking()
 
     def enable_match_selection(self):
         if self.event_metadata['kind'] != 'team_league' or self.selection_mode:
@@ -185,6 +192,7 @@ class EventHistoryDialog(QDialog):
         index = self.match_table.currentRow()
         identity = self.matches[index]['id'] if 0 <= index < len(self.matches) else None
         self.state = self.model.state
+        self.event_metadata = self.model.event
         self.matches = reports.newest_confirmed_matches(self.state)
         index = next((i for i, match in enumerate(self.matches) if match['id'] == identity), 0)
         with QSignalBlocker(self.match_table):
@@ -327,9 +335,12 @@ class EventHistoryDialog(QDialog):
         if self.event_metadata['kind'] == 'team_league':
             self.ranking_mode = choice([('个人积分榜', 'individual'), ('团队积分榜', 'team')])
             self.ranking_mode.currentIndexChanged.connect(self.show_ranking)
-            layout.addLayout(row(self.ranking_mode, 1))
+            self.ranking_round = choice([])
+            self.ranking_round.currentIndexChanged.connect(self.show_ranking)
+            layout.addLayout(row(self.ranking_mode, self.ranking_round, 1))
         layout.addWidget(note('榜单使用已确认半庄和该赛事保存的历史积分基数。'))
         self.ranking_table = table([])
+        self.ranking_table.setItemDelegate(CutoffDelegate(self.ranking_table))
         self.ranking_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.ranking_table.setProperty('i18n_literal', True)
         layout.addWidget(self.ranking_table, 1)
@@ -338,7 +349,12 @@ class EventHistoryDialog(QDialog):
 
     def show_ranking(self, *_):
         mode = self.ranking_mode.currentData() if self.event_metadata['kind'] == 'team_league' else 'individual'
-        data = reports.report(self.state, self.event_metadata, mode)
+        number = None
+        if self.event_metadata['kind'] == 'team_league':
+            load_rounds(self.ranking_round, self.state, self.event_metadata)
+            number = self.ranking_round.currentData()
+        data = reports.report(self.state, self.event_metadata, mode, round_number=number)
+        self.ranking_table.setProperty('cutoff', data['cutoff'])
         keys = data['columns']
         custom = self.event_metadata.get('report_headers', {}).get(mode, {})
         self.ranking_table.setColumnCount(len(keys))

@@ -21,18 +21,10 @@ def new_event(name, kind='individual_league', identity=None):
                 report_columns={}, report_headers={}, bracket={'nodes': [], 'active_node': ''})
 
 
-def validate_event(event, state=None):
+def validate_round_settings(event):
     from tournament import _integer, _finite
-    if not isinstance(event, dict) or event.get('version') != 1:
-        raise ValueError('赛事配置版本无效')
-    if not isinstance(event.get('id'), str) or not ID.fullmatch(event['id']):
-        raise ValueError('赛事编号无效')
-    if not isinstance(event.get('name'), str) or not event['name'].strip() or len(event['name']) > 100:
-        raise ValueError('赛事名称须为1至100个字符')
-    if event.get('kind') not in KINDS:
-        raise ValueError('赛制无效')
     _integer(event.get('planned_games', 0), '计划场次', 0, 1000000)
-    _integer(event.get('qualification_count', 0), '晋级名额', 0, 200)
+    _integer(event.get('team_cutoff', 0), '团队榜晋级线', 0, 200)
     for key in ('player_plans', 'team_plans'):
         values = event.get(key, {})
         if not isinstance(values, dict) or len(values) > 1000:
@@ -41,10 +33,6 @@ def validate_event(event, state=None):
             if not isinstance(identity, str):
                 raise ValueError('参赛场次编号无效')
             _integer(value, '计划场次', 0, 1000000)
-    names = event.get('team_names', {})
-    if not isinstance(names, dict) or any(not isinstance(k, str) or not isinstance(v, list)
-        or len(v) != 2 or any(not isinstance(t, str) or len(t) > 80 for t in v) for k, v in names.items()):
-        raise ValueError('队伍双行名称无效')
     baselines = event.get('team_baselines', {})
     if not isinstance(baselines, dict):
         raise ValueError('队伍历史数据无效')
@@ -53,6 +41,29 @@ def validate_event(event, state=None):
             raise ValueError('队伍历史数据无效')
         if 'points' in item:_finite(item['points'], '队伍历史积分')
         if 'games' in item:_integer(item['games'], '队伍历史场次', 0, 1000000)
+
+
+def validate_event(event, state=None):
+    from tournament import _integer
+    if not isinstance(event, dict) or event.get('version') != 1:
+        raise ValueError('赛事配置版本无效')
+    if not isinstance(event.get('id'), str) or not ID.fullmatch(event['id']):
+        raise ValueError('赛事编号无效')
+    if not isinstance(event.get('name'), str) or not event['name'].strip() or len(event['name']) > 100:
+        raise ValueError('赛事名称须为1至100个字符')
+    if event.get('kind') not in KINDS:
+        raise ValueError('赛制无效')
+    validate_round_settings(event)
+    if 'team_round_names' in event:
+        from team_rounds import validate_names
+        validate_names(event['team_round_names'])
+    _integer(event.get('qualification_count', 0), '晋级名额', 0, 200)
+    if state and state['broadcast'].get('team_rounds') and event['kind'] != 'team_league':
+        raise ValueError('只有团队积分赛可以设置团队轮次')
+    names = event.get('team_names', {})
+    if not isinstance(names, dict) or any(not isinstance(k, str) or not isinstance(v, list)
+        or len(v) != 2 or any(not isinstance(t, str) or len(t) > 80 for t in v) for k, v in names.items()):
+        raise ValueError('队伍双行名称无效')
     from ranking_schema import validate_columns, validate_baseline,validate_headers
     validate_columns(event.get('report_columns', {}))
     validate_headers(event.get('report_headers',{}))

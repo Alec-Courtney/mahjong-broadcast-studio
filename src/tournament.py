@@ -12,6 +12,7 @@ from functools import lru_cache
 from event_penalties import net_results, penalty_totals, validate_penalties
 from event_teams import player_color
 from ranking_order import ScoreTimeline, match_seats, team_identity
+import team_rounds
 
 STAT_FIELDS = ('hands', 'calls', 'riichi', 'wins', 'deal_ins', 'win_points', 'deal_in_points')
 STAT_DESCRIPTION = '按已记录的结算局统计；副露每局最多一次，暗杠不计；打点和铳点含本场、不含供托。'
@@ -79,6 +80,40 @@ def ensure_broadcast(s):
     b.setdefault('partial', bool(s.get('handSequence', 0) or s.get('roundIndex', 0) or s.get('lastResult')))
     b.setdefault('initial_players', copy.deepcopy(s['players']))
     return b
+
+
+def validate_roster(b):
+    if not isinstance(b['roster'], list) or not 4 <= len(b['roster']) <= 200:
+        raise ValueError('赛事名册须为4至200人')
+    if 'teams' in b:
+        from event_teams import validate_teams
+        validate_teams(b['teams'])
+    ids = set()
+    for p in b['roster']:
+        if not isinstance(p, dict) or not isinstance(p.get('id'), str) or not p['id'] or p['id'] in ids:
+            raise ValueError('名册选手ID必须非空且唯一')
+        ids.add(p['id'])
+        if not isinstance(p.get('name'), str) or not p['name'].strip() or len(p['name']) > 80:
+            raise ValueError('选手姓名无效')
+        for k in ('team', 'team_id', 'color', 'photo', 'team_logo'):
+            if k in p and (not isinstance(p[k], str) or len(p[k]) > 200):
+                raise ValueError('名册字段格式无效')
+        _finite(p.get('base_points', 0), '基准积分')
+        _integer(p.get('games', 0), '场次', 0, 1000000)
+        if not isinstance(p.get('hidden', False), bool):
+            raise ValueError('选手屏蔽状态无效')
+        if not isinstance(p.get('follow_team_color', False), bool):
+            raise ValueError('选手颜色来源无效')
+        if p.get('status', 'active') not in ('active', 'qualified', 'eliminated', 'inactive'):
+            raise ValueError('选手状态无效')
+        stats = p.get('stats', p.get('baseline_stats', {}))
+        if not isinstance(stats, dict):
+            raise ValueError('统计基数格式无效')
+        for k in STAT_FIELDS:
+            _integer(stats.get(k, 0), '统计基数')
+        if any(stats.get(k, 0) > stats.get('hands', 0) for k in ('calls', 'riichi', 'wins', 'deal_ins')):
+            raise ValueError('副露、立直、和牌或放铳局数不能超过总局数')
+    return ids
 
 
 def validate_broadcast(s):
@@ -185,36 +220,7 @@ def validate_broadcast(s):
         raise ValueError('起点奖励与不归零的顺位分不能同时启用')
     if not isinstance(c['manual_conditions'], dict) or any(not isinstance(k, str) or not isinstance(v, str) or len(v) > 2000 for k, v in c['manual_conditions'].items()):
         raise ValueError('手动条件格式无效')
-    if not isinstance(b['roster'], list) or not 4 <= len(b['roster']) <= 200:
-        raise ValueError('赛事名册须为4至200人')
-    if 'teams' in b:
-        from event_teams import validate_teams
-        validate_teams(b['teams'])
-    ids = set()
-    for p in b['roster']:
-        if not isinstance(p, dict) or not isinstance(p.get('id'), str) or not p['id'] or p['id'] in ids:
-            raise ValueError('名册选手ID必须非空且唯一')
-        ids.add(p['id'])
-        if not isinstance(p.get('name'), str) or not p['name'].strip() or len(p['name']) > 80:
-            raise ValueError('选手姓名无效')
-        for k in ('team', 'team_id', 'color', 'photo', 'team_logo'):
-            if k in p and (not isinstance(p[k], str) or len(p[k]) > 200):
-                raise ValueError('名册字段格式无效')
-        _finite(p.get('base_points', 0), '基准积分')
-        _integer(p.get('games', 0), '场次', 0, 1000000)
-        if not isinstance(p.get('hidden', False), bool):
-            raise ValueError('选手屏蔽状态无效')
-        if not isinstance(p.get('follow_team_color', False), bool):
-            raise ValueError('选手颜色来源无效')
-        if p.get('status', 'active') not in ('active', 'qualified', 'eliminated', 'inactive'):
-            raise ValueError('选手状态无效')
-        stats = p.get('stats', p.get('baseline_stats', {}))
-        if not isinstance(stats, dict):
-            raise ValueError('统计基数格式无效')
-        for k in STAT_FIELDS:
-            _integer(stats.get(k, 0), '统计基数')
-        if any(stats.get(k, 0) > stats.get('hands', 0) for k in ('calls', 'riichi', 'wins', 'deal_ins')):
-            raise ValueError('副露、立直、和牌或放铳局数不能超过总局数')
+    ids = validate_roster(b)
     if 'qualification_focus' in c and (not isinstance(c['qualification_focus'],str) or (c['qualification_focus'] and c['qualification_focus'] not in ids)):
         raise ValueError('条件焦点选手无效')
     if not set(p['id'] for p in s['players']).issubset(ids):
@@ -265,6 +271,7 @@ def validate_broadcast(s):
             m._validated_archive_references=frozenset(
                 [r['id'] for r in m['results']]+[p['id'] for h in m['hands'] for p in h['players']])
     _validate_hands(b['hands'],ids)
+    team_rounds.validate_rounds(b)
     return b
 
 
@@ -477,6 +484,9 @@ def _match_results(s, scores=None):
 
 def archive_match(s, committed=False):
     b = ensure_broadcast(s)
+    if team_rounds.table_already_counted(s):
+        # A new lineup or a settings edit must not rewrite the previous round.
+        return next((m for m in b['matches'] if m['id'] == s['id']), None)
     if committed:b.pop('result_discarded',None)
     snapshot = dict(id=s['id'], title=s.get('title', ''), committed=committed, hands=copy.deepcopy(b['hands']), results=_match_results(s),
                     seats=[p['id'] for p in s['players']], initial_dealer=s['initialDealer'], initial_scores=b['initial_scores'][:],
@@ -559,6 +569,10 @@ def _standing_field(state, mode, matches):
         for key in ('points', 'games'):
             if key in baseline:
                 team[key] = baseline[key]
+    if 'round_teams' in broadcast:
+        active = set(broadcast['round_teams'])
+        for identity, team in teams.items():
+            team['hidden'] = identity not in active
     return teams
 
 
@@ -578,6 +592,7 @@ def _score_projection(state, scores, booked=None):
 def _standings(state, mode, live, scores=None, *, include_hidden=False):
     from ranking_reports import confirmed_matches
 
+    state, _ = team_rounds.scoring_view(state)
     matches = confirmed_matches(state)
     current = next((match for match in matches if match['id'] == state['id']), None)
     field = _standing_field(state, mode, matches)
@@ -595,7 +610,7 @@ def _standings(state, mode, live, scores=None, *, include_hidden=False):
             for identity in ledger.record(results, mode):
                 field[identity]['games'] += 1
         ranked = ledger.ranked(field.values(), include_hidden=include_hidden)
-    elif live:
+    elif live and not state['broadcast'].get('previous_round_table'):
         ranked = ledger.ranked(field.values(), projection=_score_projection(state, scores),
                                mode=mode, include_hidden=include_hidden)
     else:
@@ -643,7 +658,7 @@ def _table_standings(s, mode='individual', projected=False, scores=None):
     projected option is used only by explicit result previews, never live HUDs.
     """
     if mode not in ('individual','team'):raise ValueError('排名类型无效')
-    s=_table_state(s)
+    s, _ = team_rounds.scoring_view(_table_state(s))
     roster={r['id']:r for r in s['broadcast']['roster']}
     all_rows = {r['id']: r for r in _standings(s, mode, projected, scores, include_hidden=True)}
     committed=next((m for m in s['broadcast']['matches'] if m['id']==s['id'] and m['committed'] and s.get('phase')=='finished'),None)
@@ -751,7 +766,7 @@ def final_settlement_summary(s, mode='team'):
     No score projection or ledger mutation occurs here. Until the current
     half-game is finished AND committed there is no final presentation payload.
     """
-    s=_table_state(s)
+    s, _ = team_rounds.scoring_view(_table_state(s))
     current=next((m for m in s['broadcast']['matches'] if m['id']==s['id'] and m['committed']),None)
     if s.get('phase')!='finished' or current is None:return None
     opening=copy.copy(s);opening['broadcast']=copy.copy(s['broadcast'])
@@ -878,6 +893,9 @@ def _qualifies(rows, target, slots, strict):
 
 def qualification(s):
     b = s.get('broadcast') or ensure_broadcast(s)
+    if b.get('team_rounds'):
+        s, _ = team_rounds.scoring_view(s)
+        b = s['broadcast']
     roster=b['roster'];matches=b['matches'];config=copy.deepcopy(b['config'])
     if b.get('active_node_id'):
         # A knockout table starts afresh each round. Unrelated tables and prior
@@ -891,6 +909,9 @@ def qualification(s):
                              matches=[dict(id=m['id'], committed=m['committed'], results=m['results'],
                                            seats=match_seats(m), penalties=m.get('penalties', [])) for m in matches],
                              current_hand='projection', initial_scores=[p['score'] for p in s['players']], initial_players=[], partial=b['partial'], initial_label='记录起点')
+    if 'round_teams' in b:
+        light['broadcast']['round_teams'] = b['round_teams']
+        light['broadcast']['previous_round_table'] = b.get('previous_round_table', False)
     return copy.deepcopy(_qualification_cached(json.dumps(light, ensure_ascii=False, sort_keys=True)))
 
 
@@ -916,6 +937,10 @@ def _qualification_cached(serialized):
         r = dict(id=p['id'], name=p['name'], color=rp.get('color', '#377e72'), rank=current['rank'], points=current['points'],
                  gap=max(0, round(cutoff - current['points'], 4)) if cutoff is not None else 0.,
                  status='inside' if _qualifies(now, target, slots, strict) else 'outside', scenarios=[], ron=[], minimum_tsumo=None, minimum_ron=[])
+        if b.get('previous_round_table') or (mode == 'team' and current.get('hidden')):
+            r.update(condition='请载入本轮四席', manual=False, tsumo='', tsumo_count=0)
+            rows.append(r)
+            continue
         if current.get('hidden'):
             r.update(condition='选手已屏蔽', manual=False, tsumo='', tsumo_count=0)
             rows.append(r)

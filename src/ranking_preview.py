@@ -41,6 +41,7 @@ class ReportCanvas(QWidget):
 
 class RankingPreviewWindow(SettingsWindow):
     mode_requested = Signal(str)
+    round_requested = Signal(int)
     page_requested = Signal(int)
     refresh_requested = Signal()
     export_requested = Signal()
@@ -68,9 +69,11 @@ class RankingPreviewWindow(SettingsWindow):
         layout = QVBoxLayout(self)
         self.mode = choice([('个人积分榜', 'individual')])
         self.mode.activated.connect(lambda _: self.mode_requested.emit(self.mode.currentData()))
+        self.round = choice([])
+        self.round.activated.connect(lambda _: self.round_requested.emit(self.round.currentData()))
         self.summary = QLabel()
         self.summary.setProperty('i18n_literal', True)
-        layout.addLayout(row(self.mode, button('刷新榜单', self.refresh_requested.emit),
+        layout.addLayout(row(self.mode, self.round, button('刷新榜单', self.refresh_requested.emit),
                              self.summary, 1, button('导出图片', self.export_requested.emit),
                              button('关闭', self.close)))
 
@@ -109,6 +112,9 @@ class RankingPreviewWindow(SettingsWindow):
         if self.data is data and self.rendered_page == page:
             return
         self.data = data
+        from team_round_controls import load_rounds
+        load_rounds(self.round, self.model.state, data['event'], data['round_number'])
+        self.round.setVisible(data['current_round'] > 1)
         self.rendered_page = page
         blocker = QSignalBlocker(self.mode)
         self.mode.clear()

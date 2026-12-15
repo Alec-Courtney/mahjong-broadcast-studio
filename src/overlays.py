@@ -1407,7 +1407,7 @@ class OverlayManager:
   had_riichi_holds=bool(self._riichi_holds)
   self._update_riichi_queue(before,after,kind)
   display_after=self.riichi_display_state(after)
-  if kind in ('import','event_settings'):self._sidebar_signature=None;self._active_sidebar_preset_id=None
+  if kind in ('import','event_settings','team_round'):self._sidebar_signature=None;self._active_sidebar_preset_id=None
   self._final_card_change=None
   archived=self._committed_match(after)
   signature=self._final_archive_signature(archived)
@@ -1426,7 +1426,7 @@ class OverlayManager:
    self._standings_change=None
    if active and not self._can_settle():
     self.pending_win=False;self.pending_next=False;self.set_stage('table')
-  elif kind in ('clear','restore','next_hand','start_match','new_match','import','hand_correction'):self._clear_settlement(restore_geometry=kind!='import')
+  elif kind in ('clear','restore','next_hand','start_match','new_match','import','hand_correction','team_round'):self._clear_settlement(restore_geometry=kind!='import')
   previous=before.get('broadcast',{}).get('config',{});current=after.get('broadcast',{}).get('config',{})
   if self.settlement_data and not current.get('settlement_enabled',True):
    active=self.stage in ('settlement_hand','settlement_total','settlement_final')
@@ -1464,9 +1464,9 @@ class OverlayManager:
    self.timer.start()
   elif kind=='riichi' and any(display_score(display_after,i,self.model.settings.get('riichi_payment_mode'))!=display_score(display_before,i,self.model.settings.get('riichi_payment_mode')) for i in range(4)):
    self.animation.begin(display_before,display_after,self.speed,self.model.settings.get('riichi_payment_mode','immediate'),preserve_other_tracks=True,theme=self.model.settings.get('theme','mleague'));self._riichi_payment_active=had_riichi_holds;self.timer.start()
-  elif kind in ('clear','restore','next_hand','start_match','new_match','import','hand_correction'):
+  elif kind in ('clear','restore','next_hand','start_match','new_match','import','hand_correction','team_round'):
    self.art.wait_motion.clear()
-   if kind in ('clear','restore','next_hand','start_match','new_match','hand_correction'):self.model.settings['final_cards_visible']=False
+   if kind in ('clear','restore','next_hand','start_match','new_match','hand_correction','team_round'):self.model.settings['final_cards_visible']=False
    self._riichi_payment_active=False;self.final_pt_deadline=None;self._auto_final_pending=False;self._final_card_change=None;self.animation.finish();self.animation.clear_presentation();self.pending_win=False;self.pending_next=False;self.model.settings['show_yaku']=False;self.art.win_started=None;self.set_stage('players_in' if kind=='next_hand' else 'table')
    if kind in ('restore','hand_correction'):self._restore_settlement_data()
   elif any(p['score']!=display_before['players'][i]['score'] for i,p in enumerate(display_after['players'])):self.animation.finish();self._riichi_payment_active=False
@@ -1550,7 +1550,7 @@ class OverlayManager:
   if not self._riichi_allowed():self._clear_riichi_presentation()
   self._sync_qualification_geometry()
   event=getattr(self.model,'event',None) or {}
-  event_signature=repr((event.get('name'),event.get('team_names'),event.get('team_baselines'),event.get('bracket')))
+  event_signature=repr((event.get('name'),event.get('team_names'),event.get('team_baselines'),event.get('bracket'),event.get('team_round_names')))
   if event_signature!=getattr(self,'_event_signature',None):self.extension_cache.clear();self._event_signature=event_signature
   font_signature=(self.model.settings.get('overlay_font_family',''),self.model.settings.get('overlay_font_scale',1.),self.model.settings.get('theme'),
                   json.dumps([self.model.settings.get('player_card_style'),self.model.settings.get('saikouisen_card_style')],sort_keys=True))

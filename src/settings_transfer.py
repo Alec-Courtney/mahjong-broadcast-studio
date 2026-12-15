@@ -18,7 +18,7 @@ from sidebar_presets import SIDEBAR_SETTING_KEYS
 SYSTEM_FORMAT = 'MahjongOverlayStudioSystemSettings'
 EVENT_FORMAT = 'MahjongOverlayStudioEventSettings'
 
-EVENT_FIELDS = ('planned_games', 'qualification_count', 'report_columns', 'report_headers',
+EVENT_FIELDS = ('planned_games', 'qualification_count', 'team_cutoff', 'report_columns', 'report_headers',
                 'player_plans', 'team_plans', 'team_names')
 PLAYER_FIELDS = ('qualification_focus', 'manual_conditions', 'qualification_titles')
 RULE_FIELDS = ('kiriageMangan', 'kazoeYakuman')
@@ -131,6 +131,8 @@ def apply_event_template(state, settings, event, template, *, new=False):
     fields = ['planned_games']
     if same_kind:
         fields.extend(('qualification_count', 'report_columns', 'report_headers'))
+        if event['kind'] == 'team_league':
+            fields.append('team_cutoff')
     if same_event:
         fields.extend(('player_plans', 'team_plans', 'team_names'))
     event.update(_select(template['event'], fields))

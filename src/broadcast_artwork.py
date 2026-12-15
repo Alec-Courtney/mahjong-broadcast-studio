@@ -447,12 +447,16 @@ def draw_team_sidebar(p, model, mode='team', rows=None, highlight_ids=None, laye
         _rect(p, 0, 0, *data['panel_size'], '#b8081713' if mode == 'team' else '#f30b1115')
         if mode == 'team':_rect(p, 0, 0, 400, 86, '#df004c30')
     if foreground:
+        event = getattr(model, 'event', None) or {}
+        title = tr('队伍排名' if mode == 'team' else '个人排名')
+        if event.get('kind') == 'team_league':
+            from team_rounds import current_number, round_name
+            title += ' · ' + round_name(event, current_number(model.state))
         if mode == 'team':
-            event = getattr(model, 'event', None) or {}
             _text(p, event.get('name') or c.get('title', ''), 12, 0, 376, 25, 17, literal=True)
-            _text(p, '队伍排名', 12, 25, 300, 24, 24, bold=True)
+            _text(p, title, 12, 25, 300, 24, 24, bold=True, literal=True)
         else:
-            _text(p, '个人排名', 17, 7, 292, 40, 27, bold=True)
+            _text(p, title, 17, 7, 292, 40, 27, bold=True, literal=True)
         if pages>1:
             _text(p, f'{page+1}/{pages}', 315, 15, 67, 27, 16, MUTED, Qt.AlignmentFlag.AlignRight)
         _line(p, 16, 51, 384, 51, '#98a7af', 1)

@@ -429,6 +429,8 @@ class EventStore:
             for key in ('demo_active', 'demo_id'):settings.pop(key, None)
             for key in ('planned_games', 'qualification_count', 'player_plans', 'team_plans', 'team_names', 'report_columns','report_headers'):
                 event[key] = copy.deepcopy(model.event.get(key, event.get(key,{})))
+            if kind == 'team_league' and 'team_cutoff' in model.event:
+                event['team_cutoff'] = model.event['team_cutoff']
         elif kind == 'team_league':
             for player in state['broadcast']['roster']:
                 player['follow_team_color'] = True
